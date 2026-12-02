@@ -466,6 +466,30 @@ class App {
     return true;
   }
 
+  /** A small model stuck calling the same tool over and over: stop it and hand the task on. */
+  #loopGuard(ev) {
+    if (ev.type === 'agent_start' && !this.loop) this.loop = { sig: '', n: 0 };
+    if (ev.type !== 'tool_execution_start' || !this.state.isStreaming || this.retryAborted) return;
+    const name = String(ev.toolName || '');
+    // Showing a card is never worth repeating; for other tools only identical calls count.
+    const sig = name === 'display' ? 'display' : `${name}:${JSON.stringify(ev.args || {})}`.slice(0, 4000);
+    const g = this.loop || (this.loop = { sig: '', n: 0 });
+    if (sig === g.sig) g.n++;
+    else { g.sig = sig; g.n = 1; }
+    if (g.n < 3) return;
+    g.n = 0;
+    const why = `stuck repeating the same ${name} call`;
+    this.live.onRoute(`${this.state.model?.name || 'Model'} is looping`, why);
+    if (this.routeRun) {
+      this.retryAborted = true;
+      this.routeErr = why;
+      this.setStatus('Switching model…', 'warn');
+    } else {
+      this.transcript.notice('warn', `<b>Stopped:</b> ${esc(this.state.model?.name || 'the model')} kept repeating the same ${esc(name)} call.`);
+    }
+    this.pi.send({ type: 'abort' }).catch(() => {});
+  }
+
   /** The model ran out of room and nothing else can take over: compact the context once and go on. */
   async #compactAndContinue() {
     if (this.lengthCompacted) { this.transcript.notice('warn', '<b>The model keeps running out of room.</b> Its context window is too small for this task. Add another model, or start a new chat.', [{ label: 'Add a provider', run: () => this.connect.show() }]); return; }
@@ -819,6 +843,7 @@ class App {
     const t = this.transcript;
     this.live.onEvent(ev);
     this.#advisorObserve(ev);
+    this.#loopGuard(ev);
     switch (ev.type) {
       case 'agent_start':
         this.state.isStreaming = true;
@@ -1026,6 +1051,7 @@ class App {
       if (this.advisor.phase) await this.#advisorAbandon('you sent a new message');
       this.advisor.run = { edits: 0, errs: new Map(), repeat: null, reviewed: false };
       this.lengthCompacted = false;
+      this.loop = { sig: '', n: 0 };
     }
     if (!this.state.isStreaming && (await this.#routeFor(message, images)) === false && !String(message).startsWith('/')) return;
     const cmd = { type: 'prompt', message };

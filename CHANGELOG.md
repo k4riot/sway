@@ -63,6 +63,8 @@ All notable changes to Sway. The newest changes are at the top.
 - Failover no longer loops on daily quotas: models benched until their reset are never re-picked, pi's
   pointless retries on quota and credit errors are skipped, and a clear notice is shown when everything is
   out instead of sending anyway.
+- A model stuck calling the same tool over and over (small local models can loop on showing a card) is stopped
+  after the third repeat and the task moves to the next model.
 - "Needs more available credit" (402) and "usage credits are required" errors bench the model for hours and fail
   over straight away.
 - ChatGPT sign-ins stored as `openai` are recognised in Connect.

@@ -133,6 +133,23 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
           out({ type: 'agent_end', messages: [], willRetry: false }); out({ type: 'agent_settled', aborted: false });
           return;
         }
+        // [loop]: a small model keeps calling display with the same card until stopped.
+        if (/\[loop\]/.test(cmd.message) && current.id === 'sway-local') {
+          const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
+          out({ type: 'agent_start' }); out({ type: 'message_start', message: u }); out({ type: 'message_end', message: u });
+          window.__loopStop = false;
+          let i = 0;
+          const tick = () => {
+            if (window.__loopStop || i > 12) { const a = { role: 'assistant', content: [], model: current.id, provider: current.provider, stopReason: 'aborted', usage: { input: 0, output: 0 } }; out({ type: 'message_start', message: a }); out({ type: 'message_end', message: a }); out({ type: 'agent_end', messages: [], willRetry: false }); out({ type: 'agent_settled', aborted: true }); return; }
+            i++;
+            const args = { title: 'Hello! 👋', rows: [['How can I help today?', 'Ask me anything']] };
+            out({ type: 'tool_execution_start', toolCallId: 'l' + i, toolName: 'display', args });
+            out({ type: 'tool_execution_end', toolCallId: 'l' + i, toolName: 'display', result: { content: [{ type: 'text', text: 'Displayed' }] }, isError: false, durationMs: 2 });
+            setTimeout(tick, 300);
+          };
+          setTimeout(tick, 200);
+          return;
+        }
         // [length]: the local model's context fills up and the answer stops after a few hundred tokens.
         if (/\[length\]/.test(cmd.message) && current.id === 'sway-local') {
           const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
@@ -189,6 +206,7 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         return;
       }
       case 'abort_retry': retryAborted = true; return ok();
+      case 'abort': window.__loopStop = true; return ok();
       case 'bash': {
         out({ type: 'bash_execution_update', id: cmd.id, delta: 'On branch main\nnothing to commit, working tree clean\n' });
         return setTimeout(() => ok({ output: 'On branch main', exitCode: 0, cancelled: false, truncated: false }), 300);
