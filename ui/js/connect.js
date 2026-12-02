@@ -26,7 +26,7 @@ const KEY_PROVIDERS = [
 /** Subscription sign-ins handled by pi's own login flow. */
 const SUBSCRIPTIONS = [
   { id: 'anthropic', name: 'Claude Pro / Max', sub: 'Use your Claude subscription' },
-  { id: 'openai-codex', name: 'ChatGPT Plus / Pro', sub: 'Use your ChatGPT subscription' },
+  { id: 'openai-codex', alt: ['openai'], name: 'ChatGPT Plus / Pro', sub: 'Use your ChatGPT subscription' },
   { id: 'github-copilot', name: 'GitHub Copilot', sub: 'Use your Copilot plan' },
 ];
 
@@ -104,8 +104,7 @@ export class ConnectView {
 
   renderSubs() {
     this.subGrid.replaceChildren(...SUBSCRIPTIONS.map((s) => {
-      const e = this.entry(s.id);
-      const on = e?.kind === 'oauth';
+      const on = [s.id, ...(s.alt || [])].some((id) => this.entry(id)?.kind === 'oauth');
       return h('div.cx-card' + (on ? '.on' : ''),
         h('div.cx-card-head', h('div', h('div.cx-name', s.name), h('div.cx-sub', s.sub)), on ? h('span.pill.ok', 'Signed in') : null),
         h('div.cx-actions',
