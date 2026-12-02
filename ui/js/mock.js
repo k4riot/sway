@@ -216,6 +216,10 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'private_leave': sessionStorage.removeItem('mock.private.active'); return null;
         case 'private_change_pin': mp.check(args.oldPin); mp.save({ ...mp.lock(), pin: args.newPin }); return null;
         case 'private_reset': localStorage.removeItem('mock.private'); localStorage.removeItem('mock.settings.private'); return null;
+        case 'auth_status': return JSON.parse(localStorage.getItem('mock.auth') || '[{"provider":"openai-codex","kind":"oauth","hint":""}]');
+        case 'auth_set_key': { const a = JSON.parse(localStorage.getItem('mock.auth') || '[{"provider":"openai-codex","kind":"oauth","hint":""}]').filter((x) => x.provider !== args.provider); a.push({ provider: args.provider, kind: 'api_key', hint: '…' + args.key.slice(-4) }); localStorage.setItem('mock.auth', JSON.stringify(a)); return null; }
+        case 'auth_remove': localStorage.setItem('mock.auth', JSON.stringify(JSON.parse(localStorage.getItem('mock.auth') || '[]').filter((x) => x.provider !== args.provider))); return null;
+        case 'probe_local_models': return [{ id: 'ollama', name: 'Ollama', baseUrl: 'http://localhost:11434/v1', running: true, models: ['gemma3:12b', 'qwen2.5-coder:14b', 'qwen3:8b'] }, { id: 'lmstudio', name: 'LM Studio', baseUrl: 'http://localhost:1234/v1', running: false, models: [] }];
         case 'list_tools': return [
           { id: 'pi', name: 'pi', maker: 'Earendil', path: 'C:\\Users\\dev\\.pi\\agent\\bin\\pi.cmd', privateIsolated: true, custom: false },
           { id: 'codex', name: 'Codex CLI', maker: 'OpenAI', path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', privateIsolated: true, custom: false },

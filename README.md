@@ -19,6 +19,43 @@ runs out of quota, and has a PIN-locked <b>Private mode</b> that keeps its chats
 
 ---
 
+## ⚡ Install in one prompt
+
+Paste this into any coding agent that can run commands on your PC (Claude Code, Codex CLI, pi, OpenCode, Gemini CLI, …).
+It installs everything, builds Sway and opens it on the **Connect providers** screen, ready for you to add your keys:
+
+```text
+Install and launch Sway (https://github.com/k4riot/sway) on this Windows PC.
+
+1. Check for these and install only what's missing, using winget. Tell me before each install:
+   - Git:            winget install --id Git.Git -e
+   - Rust (MSVC):    winget install --id Rustlang.Rustup -e   then run: rustup default stable-msvc
+                     If linking fails with "link.exe not found", install Visual Studio Build Tools with the
+                     "Desktop development with C++" workload: winget install --id Microsoft.VisualStudio.2022.BuildTools -e
+   - Node.js LTS:    winget install --id OpenJS.NodeJS.LTS -e
+   - pi agent:       npm install -g @earendil-works/pi-coding-agent
+   Open a new shell after installing so PATH changes apply.
+2. Clone the app:    git clone https://github.com/k4riot/sway.git "$HOME\sway"
+3. Build + install:  cd "$HOME\sway"; powershell -ExecutionPolicy Bypass -File .\install.ps1
+   The first build downloads crates and takes a few minutes. If it fails, read the error, fix the cause and re-run.
+4. Launch it:        Start-Process "$env:LOCALAPPDATA\Programs\pi-app\pi-app.exe"
+5. Sway opens on its "Welcome to Sway" (Connect providers) screen. Stop there and tell me it's ready.
+   Do NOT enter, ask for, or handle any API keys yourself. I'll add my keys, subscriptions and local models there.
+```
+
+<details>
+<summary><b>Prefer to do it yourself?</b></summary>
+
+```powershell
+git clone https://github.com/k4riot/sway.git
+cd sway
+powershell -ExecutionPolicy Bypass -File .\install.ps1   # or double-click "Build and open Sway.cmd"
+```
+Requirements are listed under [Install](#install).
+</details>
+
+---
+
 ## Why Sway?
 
 Terminal agents are powerful, but juggling five CLIs, five config folders and five rate limits gets old fast. Sway puts
@@ -30,6 +67,8 @@ them all behind one fast, native, good-looking app:
   you pick in an embedded terminal, in your project folder.
 - 🔁 **Never stuck on a rate limit.** When a model hits a quota, runs out of credit or goes down, Sway switches to the
   next best model *on the spot* and picks up exactly where it stopped. It switches back when your model resets.
+- 🔌 **Connect anything in a minute.** A first-run screen to sign in with Claude, ChatGPT or Copilot subscriptions,
+  paste keys for 14 popular providers, pick up local models from Ollama or LM Studio, or add any custom endpoint.
 - 🔒 **Private mode.** One click turns the app red behind a PIN: separate chats, separate memory, separate models.
   Nothing private ever leaks into normal mode.
 - 🪄 **It learns from its mistakes.** Pi Brain stores lessons in an Obsidian vault and feeds the relevant ones back
@@ -44,6 +83,10 @@ them all behind one fast, native, good-looking app:
   <tr>
     <td width="50%"><img src="docs/screenshots/chat.png" alt="Chat with rich tables, status cards and the progress panel"><br><b>Chat</b>: rich tables, status cards, live progress</td>
     <td width="50%"><img src="docs/screenshots/terminal-launcher.png" alt="Terminal mode launcher with every coding CLI"><br><b>Terminal mode</b>: every coding CLI on your PC</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/connect.png" alt="Connect providers: subscriptions and API keys"><br><b>Connect providers</b>: subscriptions and API keys</td>
+    <td><img src="docs/screenshots/connect-local.png" alt="Local models and custom providers"><br><b>Local and custom models</b>: Ollama, LM Studio, any endpoint</td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/failover.png" alt="Automatic failover when a free quota runs out"><br><b>Auto failover</b>: quota hit, switched, kept going</td>
@@ -75,6 +118,22 @@ them all behind one fast, native, good-looking app:
 - **Every slash command**: `/model`, `/resume`, `/tree`, `/fork`, `/compact`, `/export`, `/settings` and the rest,
   rebuilt as proper dialogs. Extension commands, prompt templates and skills work natively.
 - **Same sessions as the terminal**: `/gui` in terminal pi moves the session into Sway; terminal mode moves it back.
+
+### 🔌 Connect providers
+Sway opens on a **Welcome / Connect providers** screen the first time you launch it (and any time from
+Settings → Providers or `/providers`):
+
+- **Subscriptions**: sign in with **Claude Pro/Max**, **ChatGPT Plus/Pro** or **GitHub Copilot**. No API key needed.
+- **API keys** for **Anthropic, OpenAI, Google Gemini, OpenRouter, xAI, Groq, Mistral, DeepSeek, Cerebras, Z.AI,
+  Hugging Face, Fireworks, OpenCode Zen and Vercel AI Gateway**. Paste, Save, done. Each card links to the page where
+  you create a key and shows how many models it unlocked.
+- **Local models**: Sway scans for **Ollama, LM Studio, llama.cpp, vLLM and Jan** running on your PC and lists their
+  models. Tick the ones you want and they're added as free models.
+- **Custom providers**: any OpenAI-compatible, OpenAI Responses, Anthropic or Google endpoint, with your own base URL,
+  key and model ids. Great for company proxies and self-hosted servers.
+
+Keys are written to pi's `auth.json` in your user folder and are only ever sent to that provider. Sway never shows a
+saved key again, just its last four characters.
 
 ### 🖥️ Terminal mode: every coding agent in one window
 Click **Terminal mode** and Sway shows a big tile for each coding CLI it finds on your PC. Click one (or press 1–9)
@@ -166,7 +225,8 @@ MCP server you use in terminal pi works the same way here, with the same session
 | Connects to | How |
 |---|---|
 | **pi coding agent** | spawns `pi --mode rpc`; companion extension adds `/gui`, `display` and `progress` tools |
-| **Any model provider pi supports** | through pi (Anthropic, OpenAI, Google, OpenRouter, local models, custom providers) |
+| **Any model provider pi supports** | through pi (Anthropic, OpenAI, Google, OpenRouter, xAI, Groq, Mistral, DeepSeek, …), set up in the Connect screen |
+| **Local model servers** | Ollama, LM Studio, llama.cpp, vLLM, Jan (OpenAI-compatible API on localhost) |
 | **Codex, Claude Code, OpenCode, Gemini CLI, …** | runs the CLI you pick in an embedded pseudo-terminal |
 | **Obsidian** | Pi Brain is a normal Obsidian vault; "Open in Obsidian" jumps straight to a note |
 | **ffmpeg** (optional) | samples frames from attached videos |
@@ -190,6 +250,9 @@ cd sway
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
+On first launch Sway opens on the **Connect providers** screen so you can add your subscriptions, keys and local
+models straight away.
+
 The installer builds Sway, installs it to `%LOCALAPPDATA%\Programs\pi-app`, adds Start Menu and Desktop shortcuts,
 installs the companion pi extensions, and adds a tiny `pi` shim so `pi app` opens Sway (every other `pi …` command
 goes to your real pi, untouched). The first build downloads crates and takes a few minutes.
@@ -205,6 +268,7 @@ Remove everything with `uninstall.ps1`. Your pi sessions are never modified.
 | Run Codex / Claude Code / OpenCode | **Terminal mode** → click the tile |
 | Move a terminal pi session into the GUI | type `/gui` in terminal pi |
 | Go private | **Private mode** (bottom left) → PIN |
+| Add or change API keys | Settings → **Providers**, or type `/providers` |
 | Stop worrying about rate limits | nothing: auto failover is on by default |
 
 ---

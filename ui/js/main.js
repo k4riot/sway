@@ -15,6 +15,7 @@ import { PrivateMode, SWITCH_KEY } from './private.js';
 import { openRouting, routingSummary } from './routing.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
+import { ConnectView } from './connect.js';
 import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal } from './router.js';
 
 class App {
@@ -59,6 +60,7 @@ class App {
     this.progress = new ProgressPanel(this);
     this.brain = new BrainView(this);
     this.launcher = new TerminalLauncher(this);
+    this.connect = new ConnectView(this);
     this.applySettings(this.settings);
     this.renderRoutingButton();
     this.#bindChrome();
@@ -74,6 +76,8 @@ class App {
     if (switched) await this.start({ cwd: switched.cwd || this.launch.cwd, session: null, resumeLatest: false });
     else await this.start({ cwd: this.launch.cwd, session: this.launch.session, resumeLatest: this.launch.resumeLatest });
     if (this.isPrivate) await this.#enforcePrivateModel();
+    // First launch after install: start on "Connect providers".
+    if (!this.settings.setupDone && !this.isPrivate) { this.connect.show({ firstRun: true }); return; }
     if (switched?.welcome) toast('Private mode is ready. Chats, Pi Brain memory and settings here are kept apart from normal mode.', 'success', { timeout: 7000 });
     else if (switched) toast(this.isPrivate ? 'Private mode' : 'Back in normal mode', 'info', { timeout: 1800 });
     this.composer.focus();

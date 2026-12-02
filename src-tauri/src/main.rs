@@ -11,6 +11,7 @@ mod media;
 mod models_cfg;
 mod platform;
 mod private;
+mod providers;
 mod pty;
 mod rpc;
 mod sessions;
@@ -516,6 +517,28 @@ fn models_config_read() -> Value {
     models_cfg::read()
 }
 
+/// Providers with credentials in pi's auth.json (no secrets).
+#[tauri::command]
+fn auth_status() -> Vec<providers::AuthEntry> {
+    providers::status()
+}
+
+#[tauri::command]
+fn auth_set_key(provider: String, key: String) -> Result<(), String> {
+    providers::set_key(&provider, &key)
+}
+
+#[tauri::command]
+fn auth_remove(provider: String) -> Result<(), String> {
+    providers::remove(&provider)
+}
+
+/// Local model servers (Ollama, LM Studio, ...) running on this machine.
+#[tauri::command]
+async fn probe_local_models() -> Result<Vec<providers::LocalServer>, String> {
+    Ok(providers::probe_local())
+}
+
 /// Coding CLIs installed on this PC, for the terminal-mode launcher.
 #[tauri::command]
 async fn list_tools(state: State<'_, AppState>) -> Result<Vec<tools::Tool>, String> {
@@ -638,6 +661,10 @@ fn main() {
             models_config_read,
             pty_start,
             list_tools,
+            auth_status,
+            auth_set_key,
+            auth_remove,
+            probe_local_models,
             pty_write,
             pty_resize,
             pty_kill,

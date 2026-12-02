@@ -16,6 +16,7 @@ export const BUILTINS = [
   { name: 'thinking', args: '[level]', desc: 'Set the thinking level', run: (app, a) => (a ? setThinking(app, a) : pickThinking(app)) },
   { name: 'settings', desc: 'Open settings', run: (app) => openSettings(app) },
   { name: 'scoped-models', desc: 'Configure models used for cycling (terminal)', terminal: true, run: (app) => app.handoff('Run /scoped-models there.') },
+  { name: 'providers', desc: 'Connect providers: API keys, subscriptions, local and custom models', run: (app) => app.connect.show() },
   { name: 'login', args: '[provider]', desc: 'Add provider authentication (opens terminal)', terminal: true, run: (app, a) => app.openTerminal(['auth', 'login', ...(a ? [a] : [])], { handoff: false }) },
   { name: 'logout', desc: 'Remove provider authentication (terminal)', terminal: true, run: (app) => app.handoff('Run /logout there.') },
   { name: 'llama', desc: 'Manage llama.cpp router models (terminal)', terminal: true, run: (app) => app.handoff('Run /llama there.') },
@@ -383,6 +384,11 @@ export function openSettings(app) {
       row('Private mode', 'A separate, PIN-locked workspace with its own chats, memory and models',
         h('button.btn.sm', { on: { click: () => { m.close(); priv.open(); } } }, priv.status.configured ? 'Open…' : 'Set up…')));
 
+  const provSec = h('div',
+    h('div.settings-sec', 'Providers'),
+    row('Providers & API keys', 'Subscriptions, API keys for common providers, local models and custom endpoints',
+      h('button.btn.sm', { on: { click: () => { m.close(); app.connect.show(); } } }, 'Manage…')));
+
   const appSec = h('div',
     h('div.settings-sec', 'Appearance'),
     row('Theme', null, seg([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], s.theme, (v) => { s.theme = v; app.applySettings(s); })),
@@ -400,7 +406,7 @@ export function openSettings(app) {
 
   const m = modal({
     title: 'Settings', wide: true,
-    body: h('div.modal-body', runtime, privSec, appSec),
+    body: h('div.modal-body', runtime, provSec, privSec, appSec),
     footer: [
       h('button.btn', { on: { click: () => m.close() } }, 'Cancel'),
       h('button.btn.primary', {

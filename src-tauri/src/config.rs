@@ -45,6 +45,8 @@ pub struct Settings {
     pub auto_lock_minutes: u32,
     /// Extra terminal-mode tools: [{ "name": "...", "command": "..." }].
     pub custom_tools: Vec<serde_json::Value>,
+    /// The first-run "Connect providers" screen has been completed or skipped.
+    pub setup_done: bool,
 }
 
 impl Default for Settings {
@@ -73,6 +75,7 @@ impl Default for Settings {
             private_models: Vec::new(),
             auto_lock_minutes: 15,
             custom_tools: Vec::new(),
+            setup_done: false,
         }
     }
 }
