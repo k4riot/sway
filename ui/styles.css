@@ -1322,6 +1322,7 @@ html[data-private] .cx-logo { background: linear-gradient(180deg, rgba(255, 255,
 .lv-box.lead { border-color: color-mix(in srgb, var(--lv-o) 60%, transparent); text-align: center; }
 .lv-box.lead.busy { box-shadow: 0 0 0 1px var(--lv-o), 0 0 16px color-mix(in srgb, var(--lv-o) 30%, transparent); }
 .lv-box.forks { border-color: color-mix(in srgb, var(--lv-g) 55%, transparent); }
+.lv-box.forks.busy { box-shadow: 0 0 0 1px var(--lv-g), 0 0 16px color-mix(in srgb, var(--lv-g) 30%, transparent); }
 .lv-box-title { color: var(--lv-o); font-weight: 700; }
 .lv-box-title.g { color: var(--lv-g); } .lv-box-title.b { color: var(--lv-b); }
 .lv-effort { margin-top: 2px; }

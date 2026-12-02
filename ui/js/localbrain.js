@@ -1,0 +1,114 @@
+// Local brain: a small model on this PC (Ollama) that routes the work. For each prompt it picks the
+// best model from your list (subscriptions, free, paid) and ranks backups; after the work it checks
+// whether the result is good enough, so Sway can hand a poor result to another model.
+// It only ever sees a short prompt of its own (never pi's agent context), so it answers in a second or two.
+
+import { invoke } from './bridge.js';
+import { keyOf, isFree } from './router.js';
+import { isSubscription } from './modelui.js';
+
+export const BRAIN_DEFAULT = 'ollama/sway-local';
+
+const PICK_SYSTEM = `You are the router ("brain") of a coding app. You never do the task yourself.
+Given a task and a numbered list of AI models, choose which models should do it, best first.
+Judge by what the task needs:
+- hard work (architecture, debugging, multi-file code, security, long reasoning): the strongest models (Opus, GPT-5, Gemini Pro, large reasoning models, coder models)
+- quick or simple tasks (questions, small edits, renames, formatting, chat): fast, cheap or free models are fine
+- images attached: only models marked vision
+- prefer "subscription" and "free" models over "paid" when they are similarly capable
+- the model "in use" already has this conversation loaded: keep it for follow-ups unless another is clearly better
+Reply with JSON only: {"order":[numbers, best first, up to 4],"why":"one short reason"}`;
+
+const REVIEW_SYSTEM = `You check work done by an AI coding agent for a user. Be fair and lenient:
+only fail work that clearly falls short: it did not do what was asked, stopped early or was cut off,
+gave up, refused, left errors it did not fix, or the answer is empty or nonsense.
+A correct short answer is fine. Do not fail work for style.
+Reply with JSON only: {"ok":true} or {"ok":false,"why":"one short sentence saying what is missing or wrong"}`;
+
+function tier(m) {
+  if (isSubscription(m)) return 'subscription';
+  if (isFree(m)) return 'free';
+  const c = m.cost ? (m.cost.input || 0) + (m.cost.output || 0) : 0;
+  return c ? `paid $${(m.cost.input || 0).toFixed(2)}/$${(m.cost.output || 0).toFixed(2)} per M` : 'paid';
+}
+
+function describe(m, i, cur) {
+  const bits = [m.provider, tier(m)];
+  if (m.reasoning) bits.push('reasoning');
+  if ((m.input || []).includes('image')) bits.push('vision');
+  if (m.contextWindow) bits.push(`${Math.round(m.contextWindow / 1000)}k context`);
+  if (keyOf(m) === cur) bits.push('in use');
+  return `${i + 1}. ${m.name || m.id} [${bits.join(', ')}]`;
+}
+
+function parseJson(text) {
+  const s = String(text || '');
+  try { return JSON.parse(s); } catch { /* fall through */ }
+  const m = /\{[\s\S]*\}/.exec(s);
+  if (m) { try { return JSON.parse(m[0]); } catch { /* ignore */ } }
+  return null;
+}
+
+function portOf(model) {
+  const m = /:(\d{2,5})\b/.exec(String(model?.baseUrl || ''));
+  return m ? Number(m[1]) : 11434;
+}
+
+/** The brain's own Ollama model name (sway-local → "sway-local"). */
+function ollamaName(model) { return model.id; }
+
+/**
+ * Ranks candidates for a task. Returns { order: [models], why } or null if the brain can't answer.
+ * ctx: { message, images, contextTokens, current }
+ */
+export async function brainPick(brain, candidates, ctx) {
+  if (!brain || candidates.length === 0) return null;
+  if (candidates.length === 1) return { order: candidates, why: 'only model available' };
+  const list = candidates.slice(0, 24);
+  const task = String(ctx.message || '').replace(/\s+/g, ' ').trim().slice(0, 1600);
+  const user = [
+    `Task: ${task || '(continue the current work)'}`,
+    ctx.images?.length ? `Images attached: ${ctx.images.length}` : '',
+    ctx.contextTokens ? `Conversation so far: about ${Math.round(ctx.contextTokens / 1000)}k tokens (a model needs a bigger context than this)` : '',
+    '',
+    'Models:',
+    ...list.map((m, i) => describe(m, i, ctx.current)),
+  ].filter((l) => l !== '').join('\n');
+  let text;
+  try {
+    text = await invoke('brain_chat', { model: ollamaName(brain), system: PICK_SYSTEM, user, maxTokens: 120, port: portOf(brain) });
+  } catch { return null; }
+  const j = parseJson(text);
+  const nums = Array.isArray(j?.order) ? j.order : Number.isFinite(+j?.pick) ? [j.pick] : [];
+  const picked = [];
+  for (const n of nums) {
+    const m = list[Number(n) - 1];
+    if (m && !picked.includes(m)) picked.push(m);
+  }
+  if (!picked.length) return null;
+  // Hard requirements the brain may have missed: images need vision, the context must fit.
+  const fits = (m) => (!ctx.images?.length || (m.input || []).includes('image')) && (!ctx.contextTokens || !m.contextWindow || m.contextWindow > ctx.contextTokens * 1.15);
+  const good = picked.filter(fits);
+  const order = good.length ? good : picked;
+  return { order, why: String(j?.why || '').replace(/\s+/g, ' ').trim().slice(0, 120) };
+}
+
+/** Is the work good enough? Returns { ok, why } (ok: true when the brain can't tell). */
+export async function brainReview(brain, { task, answer, toolErrors, edits, modelName }) {
+  if (!brain) return { ok: true };
+  const user = [
+    `User's request: ${String(task || '').replace(/\s+/g, ' ').trim().slice(0, 1500)}`,
+    `Model that did it: ${modelName}`,
+    `Files changed: ${edits} · tool errors: ${toolErrors}`,
+    '',
+    'Final answer from the agent:',
+    String(answer || '(no text answer)').trim().slice(0, 3000),
+  ].join('\n');
+  let text;
+  try {
+    text = await invoke('brain_chat', { model: ollamaName(brain), system: REVIEW_SYSTEM, user, maxTokens: 80, port: portOf(brain) });
+  } catch { return { ok: true }; }
+  const j = parseJson(text);
+  if (!j || j.ok !== false) return { ok: true };
+  return { ok: false, why: String(j.why || 'the result fell short').replace(/\s+/g, ' ').trim().slice(0, 160) };
+}

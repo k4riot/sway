@@ -743,6 +743,21 @@ fn local_model_setup(model: String, ctx: u32) -> Result<(), String> {
     providers::local_setup(&model, ctx)
 }
 
+/// Asks the local "brain" model (Ollama) a short JSON question: which model gets the work, or
+/// whether a result is good enough.
+#[tauri::command]
+async fn brain_chat(model: String, system: String, user: String, max_tokens: Option<u32>, port: Option<u16>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || providers::brain_chat(port.unwrap_or(11434), &model, &system, &user, max_tokens.unwrap_or(256)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Re-creates sway-local with a bigger context window (no download).
+#[tauri::command]
+async fn local_model_tune(model: String, ctx: u32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || providers::local_tune(&model, ctx)).await.map_err(|e| e.to_string())?
+}
+
 /// Local model servers (Ollama, LM Studio, ...) running on this machine.
 #[tauri::command]
 async fn probe_local_models() -> Result<Vec<providers::LocalServer>, String> {
@@ -862,6 +877,8 @@ fn main() {
             gateway_connect,
             hardware_info,
             local_model_setup,
+            local_model_tune,
+            brain_chat,
             gateway_refresh,
             graphify_install,
             graphify_build,

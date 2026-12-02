@@ -15,7 +15,8 @@ import { PrivateMode, SWITCH_KEY } from './private.js';
 import { openRouting, routingSummary } from './routing.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
-import { ConnectView } from './connect.js';
+import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
+import { brainPick, brainReview, BRAIN_DEFAULT } from './localbrain.js';
 import { PluginsView } from './plugins.js';
 import { GraphView } from './graphify.js';
 import { LiveView } from './live.js';
@@ -65,6 +66,7 @@ class App {
     this.graph = new GraphView(this);
     this.live = new LiveView(this);
     this.advisor = { phase: null, reason: '', calls: 0, signoffs: 0, lastAdvice: '', leadKey: '', run: { edits: 0, errs: new Map(), repeat: null, reviewed: false } };
+    this.lb = { picks: 0, reviews: 0, redos: 0, last: '', busy: '' };
     this.launcher = new TerminalLauncher(this);
     this.connect = new ConnectView(this);
     this.pluginsView = new PluginsView(this);
@@ -89,6 +91,7 @@ class App {
     if (switched?.welcome) toast('Private mode is ready. Chats, Pi Brain memory and settings here are kept apart from normal mode.', 'success', { timeout: 7000 });
     else if (switched) toast(this.isPrivate ? 'Private mode' : 'Back in normal mode', 'info', { timeout: 1800 });
     this.composer.focus();
+    tuneLocal(this).catch(() => {});
   }
 
   /** In private mode, start on one of the chosen models. */
@@ -257,6 +260,10 @@ class App {
     if (route) {
       el.replaceChildren(h('span.route-ico', { html: ICONS.route }), route.name, h('span.chip-sub', model ? ` · ${model.name || model.id}` : ''));
       chip.title = `Auto route “${route.name}” (${STRATEGIES[route.strategy]?.label || route.strategy}) — now on ${model ? model.provider + '/' + model.id : 'no model'}. Click to change.`;
+    } else if (model && this.brainCfg().on && this.brainModel()) {
+      el.replaceChildren(h('span.route-ico', { html: ICONS.route }), model.name || model.id, h('span.chip-sub', ' · brain pick'));
+      chip.classList.add('routing');
+      chip.title = `The local brain picks the model for each task — now on ${model.provider}/${model.id}.`;
     } else if (model && this.homeKey && keyOf(model) !== this.homeKey && this.failoverCfg().enabled) {
       const home = this.modelsCache?.models.find((m) => keyOf(m) === this.homeKey);
       el.replaceChildren(h('span.route-ico', { html: ICONS.route }), model.name || model.id, h('span.chip-sub', ` · fallback for ${home?.name || this.homeKey.split('/').pop()}`));
@@ -430,18 +437,18 @@ class App {
         a.phase = null;
         this.transcript.routeNote(`${advModel?.name || 'Advisor'} signed off`, text.replace(/\bSIGN[- ]?OFF\b[:.\s-]*/i, '').slice(0, 140), 'info');
         this.live.onAdvisor('signed off');
-        return;
+        return false;
       }
       a.phase = 'apply';
       this.live.onAdvisor('advice sent, back to lead');
       this.transcript.routeNote(`Back to ${this.state.model?.name || 'the lead'}`, 'applying the advisor\'s advice', 'info');
-      try { await this.pi.send({ type: 'prompt', message: `Apply the advisor's advice above (from ${advModel?.name || 'the advisor'}). Make the fixes, then verify them (run the relevant tests or checks). Don't ask me first.` }); } catch (e) { toast(e.message, 'error'); a.phase = null; }
-      return;
+      try { await this.pi.send({ type: 'prompt', message: `Apply the advisor's advice above (from ${advModel?.name || 'the advisor'}). Make the fixes, then verify them (run the relevant tests or checks). Don't ask me first.` }); } catch (e) { toast(e.message, 'error'); a.phase = null; return false; }
+      return true;
     }
-    if (a.phase === 'apply') { a.phase = null; this.live.render(); return; }
-    if (!advModel || !cfg.model || a.run.reviewed || keyOf(this.state.model) === cfg.model) return;
+    if (a.phase === 'apply') { a.phase = null; this.live.render(); return false; }
+    if (!advModel || !cfg.model || a.run.reviewed || keyOf(this.state.model) === cfg.model) return false;
     const reason = a.run.repeat && cfg.onRepeat ? 'repeat' : a.run.edits > 0 && cfg.onDone ? 'done' : null;
-    if (!reason) return;
+    if (!reason) return false;
     a.run.reviewed = true;
     a.phase = 'advisor';
     a.reason = reason;
@@ -449,13 +456,22 @@ class App {
     try {
       const r = await this.pi.send({ type: 'set_model', provider: advModel.provider, modelId: advModel.id });
       this.setModelState(r || advModel);
-    } catch (e) { a.phase = null; toast(`Advisor: ${e.message}`, 'warning'); return; }
+    } catch (e) { a.phase = null; toast(`Advisor: ${e.message}`, 'warning'); return false; }
     this.transcript.routeNote(`${advModel.name || advModel.id} reviewing as advisor`, reason === 'done' ? 'before calling it done' : 'the same error happened twice', 'info');
     this.live.onAdvisor(reason === 'done' ? 'before done · reading the session' : 'same error ×2 · diagnosing');
     const message = reason === 'done'
       ? 'ADVISOR REVIEW. You are now the advisor for this session; another model (the lead) did the work above. Review the changes made for my last request: read the relevant files and run read-only checks such as `git diff` or the tests if useful. Do NOT edit files or run commands that change anything. If the work is correct and complete, reply with "SIGN-OFF" and one line saying why. Otherwise reply with a short numbered list of the concrete fixes the lead must make.'
       : `ADVISOR. You are now the advisor for this session; the lead model hit the same error twice:\n\n${a.run.repeat}\n\nDiagnose the root cause from the conversation and the code (read-only: do NOT edit files). Reply with precise advice the lead can apply: what is wrong and exactly what to change.`;
-    try { await this.pi.send({ type: 'prompt', message }); } catch (e) { toast(e.message, 'error'); await this.#advisorRestoreLead(); a.phase = null; }
+    try { await this.pi.send({ type: 'prompt', message }); } catch (e) { toast(e.message, 'error'); await this.#advisorRestoreLead(); a.phase = null; return false; }
+    return true;
+  }
+
+  /** The model ran out of room and nothing else can take over: compact the context once and go on. */
+  async #compactAndContinue() {
+    if (this.lengthCompacted) { this.transcript.notice('warn', '<b>The model keeps running out of room.</b> Its context window is too small for this task. Add another model, or start a new chat.', [{ label: 'Add a provider', run: () => this.connect.show() }]); return; }
+    this.lengthCompacted = true;
+    try { await this.pi.send({ type: 'compact' }); } catch { /* still try to continue */ }
+    try { await this.pi.send({ type: 'prompt', message: 'Continue with my previous request from where you stopped.' }); } catch (e) { toast(e.message, 'error'); }
   }
 
   async #advisorRestoreLead() {
@@ -475,6 +491,102 @@ class App {
       this.transcript.routeNote('Advisor skipped', why, 'warn');
       this.live.onAdvisor('skipped · ' + why);
     }
+  }
+
+  // ---------------------------------------------------------------- local brain (routes the work)
+  brainCfg() {
+    const b = this.settings.localBrain && typeof this.settings.localBrain === 'object' ? this.settings.localBrain : {};
+    return { on: b.on === true, model: b.model || BRAIN_DEFAULT, review: b.review !== false, redos: Number.isFinite(b.redos) ? Math.max(0, Math.min(3, b.redos)) : 1 };
+  }
+
+  /** The brain model when the brain is on and its model is installed. */
+  brainModel() {
+    const cfg = this.brainCfg();
+    if (!cfg.on) return null;
+    return (this.modelsCache?.all || []).find((m) => keyOf(m) === cfg.model) || null;
+  }
+
+  /** Models the brain can hand work to: your list (or active route), then your other connected ones. */
+  brainCandidates(ctx = {}) {
+    const brain = this.brainModel();
+    const all = this.modelsCache?.all || [];
+    const route = this.activeRoute();
+    const base = route ? this.router.members(route, all) : this.pickerModels();
+    const seen = new Set();
+    const out = [];
+    for (const m of [...base, ...this.overflowModels(ctx)]) {
+      const k = keyOf(m);
+      if (seen.has(k) || k === keyOf(brain) || k === LOCAL_FALLBACK || this.router.coolingDown(k)) continue;
+      seen.add(k);
+      out.push(m);
+    }
+    return out;
+  }
+
+  /** The brain picks the model for this prompt and ranks the backups. Returns true when it routed. */
+  async #brainRoute(message, images, ctx) {
+    const brain = this.brainModel();
+    const cands = this.brainCandidates(ctx);
+    if (!brain || !cands.length) return false;
+    this.lb.busy = 'picking';
+    this.setStatus('Brain is picking a model…', 'busy');
+    this.live.onBrain('reading the task, picking a model');
+    const res = await brainPick(brain, cands, { ...ctx, current: keyOf(this.state.model) });
+    this.lb.busy = '';
+    const order = res?.order?.length ? res.order : rankBest(cands, ctx).slice(0, 1);
+    const why = res ? res.why || 'best fit for the task' : 'brain unavailable · best suited by size and price';
+    const rest = rankBest(cands.filter((m) => !order.includes(m)), ctx);
+    const local = (this.modelsCache?.all || []).find((m) => keyOf(m) === LOCAL_FALLBACK);
+    const chain = [...order, ...rest, ...(local ? [local] : [])];
+    const pick = chain[0];
+    const route = { id: '__brain', brain: true, name: 'Local brain', strategy: 'priority', main: keyOf(pick), models: chain.map(keyOf) };
+    this.routeRun = { route, tried: new Set([keyOf(pick)]), triedAccounts: new Set(), accountSwitches: 0, attempts: 0, ctx, redos: 0, brain: true };
+    this.lb.picks++;
+    this.lb.last = `${pick.name || pick.id}${why ? ' · ' + why : ''}`;
+    if (keyOf(pick) !== keyOf(this.state.model)) {
+      try {
+        const r = await this.pi.send({ type: 'set_model', provider: pick.provider, modelId: pick.id });
+        this.setModelState(r || pick);
+        this.transcript.routeNote(`Brain → ${pick.name || pick.id}`, why);
+      } catch (e) { toast(`Brain: ${e.message}`, 'warning'); }
+    } else {
+      this.live.onBrain(`kept ${pick.name || pick.id} · ${why}`);
+    }
+    this.setStatus('Working…', 'busy');
+    return true;
+  }
+
+  /** After a run the brain picked: is the work good enough? If not, hand it to the next model. */
+  async #brainCheck() {
+    const run = this.routeRun;
+    const cfg = this.brainCfg();
+    const brain = this.brainModel();
+    if (!run?.brain || !brain || !cfg.review || this.advisor.phase || (run.redos || 0) >= cfg.redos) return;
+    if (keyOf(this.state.model) === keyOf(brain)) return; // the brain did the work itself (everything else was out)
+    const answer = (this.lastAssistant?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
+    const ar = this.advisor.run;
+    const toolErrors = [...ar.errs.values()].reduce((a, b) => a + b, 0);
+    this.lb.busy = 'checking';
+    this.live.onBrain('checking the work');
+    const verdict = await brainReview(brain, { task: run.ctx?.message, answer, toolErrors, edits: ar.edits, modelName: this.state.model?.name || keyOf(this.state.model) });
+    this.lb.busy = '';
+    this.lb.reviews++;
+    if (verdict.ok || this.state.isStreaming || this.routeRun !== run) { this.live.onBrain('work looks good'); return; }
+    const all = this.modelsCache?.all || [];
+    const byKey = new Map(all.map((m) => [keyOf(m), m]));
+    const cur = keyOf(this.state.model);
+    const next = run.route.models.map((k) => byKey.get(k)).find((m) => m && keyOf(m) !== cur && !run.tried.has(keyOf(m)) && !this.router.coolingDown(keyOf(m)) && keyOf(m) !== LOCAL_FALLBACK);
+    const curName = this.state.model?.name || cur;
+    if (!next) { this.transcript.routeNote(`Brain: ${curName} fell short`, `${verdict.why} · no other model left to try`, 'warn'); return; }
+    run.redos = (run.redos || 0) + 1;
+    run.tried.add(keyOf(next));
+    this.lb.redos++;
+    try {
+      const r = await this.pi.send({ type: 'set_model', provider: next.provider, modelId: next.id });
+      this.setModelState(r || next);
+    } catch (e) { toast(`Brain: ${e.message}`, 'error'); return; }
+    this.transcript.routeNote(`Brain: ${curName} fell short → ${next.name || next.id}`, verdict.why, 'warn');
+    try { await this.pi.send({ type: 'prompt', message: `A reviewer checked the previous attempt at my request and found it fell short: ${verdict.why}\nYou are taking over from the previous model. Finish my original request above properly: fix what is missing or wrong, then verify the result.` }); } catch (e) { toast(e.message, 'error'); }
   }
 
   /**
@@ -507,9 +619,10 @@ class App {
     this.lastAssistant = null;
     let models;
     try { models = await this.getModels(false, { all: true }); } catch { return; }
-    const route = this.effectiveRoute();
-    if (!route) return;
     const ctx = { message, images, contextTokens: this.ctxTokens };
+    const brainOn = !!this.brainModel() && !String(message).startsWith('/');
+    const route = this.effectiveRoute();
+    if (!route && !brainOn) return;
     // Auto-cycle: providers set to take turns move to their next usable account for each new prompt.
     const prov = this.state.model?.provider;
     if (prov && (this.settings.accountRotation || {})[prov] === 'cycle' && this.failoverCfg().accounts) {
@@ -527,6 +640,8 @@ class App {
         }
       }
     }
+    if (brainOn && (await this.#brainRoute(message, images, ctx))) return;
+    if (!route) return;
     let pick;
     if (route.implicit) {
       const cur = this.state.model;
@@ -566,7 +681,7 @@ class App {
   /** Another model in the current chain that isn't benched or already tried. */
   #hasFallback() {
     const run = this.routeRun;
-    const route = run && (run.route.implicit ? this.effectiveRoute() : this.activeRoute());
+    const route = run && (run.route.brain ? run.route : run.route.implicit ? this.effectiveRoute() : this.activeRoute());
     if (!route) return false;
     const cur = keyOf(this.state.model);
     if (this.#spareAccount(this.state.model?.provider, run.triedAccounts)) return true;
@@ -580,9 +695,9 @@ class App {
     this.routeErr = null;
     const cfg = this.failoverCfg();
     if (!run) return;
-    if ((kind === 'limit' && !cfg.onLimits) || (kind === 'error' && !cfg.onErrors) || (kind === 'refusal' && !cfg.onRefusals)) return;
-    if (kind !== 'refusal' && !isFailoverError(detail)) return;
-    const route = run.route.implicit ? this.effectiveRoute() : this.activeRoute();
+    if (!run.route.brain && ((kind === 'limit' && !cfg.onLimits) || (kind === 'error' && !cfg.onErrors) || (kind === 'refusal' && !cfg.onRefusals))) return;
+    if (kind !== 'refusal' && kind !== 'length' && !isFailoverError(detail)) return;
+    const route = run.route.brain ? run.route : run.route.implicit ? this.effectiveRoute() : this.activeRoute();
     if (!route || route.id !== run.route.id) return;
     const models = await this.getModels(false, { all: true }).catch(() => []);
     const failed = keyOf(this.state.model);
@@ -612,9 +727,10 @@ class App {
       }
     }
     const chainLen = this.router.members(route, models).length;
-    const order = route.implicit ? cfg.order : route.strategy === 'smart' ? 'best' : 'list';
+    const order = route.brain ? 'list' : route.implicit ? cfg.order : route.strategy === 'smart' ? 'best' : 'list';
     const extra = this.overflowModels(run.ctx);
-    const next = run.attempts < chainLen + Math.min(extra.length, 4) ? this.router.next(route, models, failed, run.tried, { kind, errorText: detail, order, ctx: run.ctx, extra }) : null;
+    const next = run.attempts < chainLen + Math.min(extra.length, 4) ? this.router.next(route, models, failed, run.tried, { kind: kind === 'length' ? 'refusal' : kind, errorText: detail, order, ctx: run.ctx, extra }) : null;
+    if (!next && kind === 'length') { this.#compactAndContinue(); return; }
     if (!next) {
       const what = kind === 'refusal' ? 'declined' : 'failed';
       const soonest = Math.min(...this.router.members(route, models).map((m) => this.router.cooldownLeft(keyOf(m)) || Infinity));
@@ -632,7 +748,8 @@ class App {
     const back = this.router.cooldownLeft(failed);
     const mins = back ? Math.max(1, Math.round(back / 60000)) : 0;
     const when = back > 90 * 60e3 ? `at ${new Date(Date.now() + back).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `in ~${mins}m`;
-    if (kind === 'refusal') this.transcript.routeNote(`${failedName} declined → trying ${nextName}`, `the next task goes back to ${failedName}`, 'warn');
+    if (kind === 'length') this.transcript.routeNote(`${failedName} ran out of room → continuing with ${nextName}`, 'its context window is full', 'warn');
+    else if (kind === 'refusal') this.transcript.routeNote(`${failedName} declined → trying ${nextName}`, `the next task goes back to ${failedName}`, 'warn');
     else if (kind === 'limit') this.transcript.routeNote(`${failedName} hit a limit → switched to ${nextName}`, `back to ${failedName} ${when}${this.router.members(route, models).some((m) => keyOf(m) === keyOf(next)) ? '' : ' · your list is out, so using another connected model'}`, 'warn');
     else this.transcript.routeNote(`${failedName} failed → continuing with ${nextName}`, String(detail).slice(0, 140), 'warn');
     const message = kind === 'refusal'
@@ -714,13 +831,14 @@ class App {
         this.progress.render();
         if (!document.hasFocus() && !ev.aborted) this.#flash();
         if (this.advisor.phase === 'advisor' && (this.routeErr || ev.aborted)) { this.#advisorAbandon(ev.aborted ? 'stopped' : 'unavailable'); this.routeErr = null; break; }
-        if ((!ev.aborted || this.retryAborted) && this.routeErr) { this.retryAborted = false; this.#routeFallback(errorKind(this.routeErr), this.routeErr); }
+        if (!ev.aborted && this.lengthHit && !this.routeErr) { const why = this.lengthHit; this.lengthHit = null; if (this.routeRun) this.#routeFallback('length', why); else this.#compactAndContinue(); }
+        else if ((!ev.aborted || this.retryAborted) && this.routeErr) { this.retryAborted = false; this.#routeFallback(errorKind(this.routeErr), this.routeErr); }
         else if (!ev.aborted && this.routeRun && isRefusal(this.lastAssistant)) this.#routeFallback('refusal', 'refused the task');
         else {
           this.routeErr = null;
           // A model that just worked is healthy again: lift any bench on it.
           if (!ev.aborted && this.state.model) this.router.clearCooldown(keyOf(this.state.model));
-          if (!ev.aborted) this.#advisorCheckpoint();
+          if (!ev.aborted) this.#advisorCheckpoint().then((busy) => { if (!busy) this.#brainCheck(); });
         }
         this.live.render();
         break;
@@ -740,6 +858,9 @@ class App {
           this.lastAssistant = ev.message;
           if (ev.message.stopReason === 'error') this.routeErr = ev.message.errorMessage || 'provider error';
           else if (ev.message.stopReason !== 'aborted') this.routeErr = null;
+          // Cut off after a few hundred tokens: the context window is full (often a small local model).
+          const out = ev.message.usage?.output ?? 0;
+          this.lengthHit = ev.message.stopReason === 'length' && out < 2048 ? `context window full (stopped after ${out} tokens)` : null;
         }
         else if (ev.message?.role === 'toolResult') t.addMessage(ev.message);
         break;
@@ -898,6 +1019,7 @@ class App {
     if (!this.state.isStreaming && !String(message).startsWith('/')) {
       if (this.advisor.phase) await this.#advisorAbandon('you sent a new message');
       this.advisor.run = { edits: 0, errs: new Map(), repeat: null, reviewed: false };
+      this.lengthCompacted = false;
     }
     if (!this.state.isStreaming && (await this.#routeFor(message, images)) === false && !String(message).startsWith('/')) return;
     const cmd = { type: 'prompt', message };

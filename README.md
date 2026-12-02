@@ -189,6 +189,9 @@ Settings → Providers or `/providers`):
   OpenAI-compatible service. One key loads the gateway's whole live model list into pi.
 - **Multiple accounts**: every provider has an **Accounts** button. Save several sign-ins or API keys, then choose
   **Switch on limits** (stay on one, move on when it's out) or **Auto-cycle** (take turns every prompt).
+- **Local brain**: press **Make it the brain** and the local model routes the work: for every task it picks the
+  best of your models (subscriptions and free first, the strongest for hard work), moves to its next pick on
+  limits or errors, and checks the result, handing poor work to another model to fix.
 - **Never run out**: under Local models, Sway reads your GPU, video memory and RAM and recommends the best
   uncensored (abliterated) model that fits, from a 2B up to Qwen 3.6 35B. One click installs Ollama, downloads
   it and registers it as `sway-local`, the final stop in failover.
@@ -388,6 +391,7 @@ Remove everything with `uninstall.ps1`. Your pi sessions are never modified.
 | Give a model its own personality or rules | Routing → Models → **Instructions** |
 | Stop worrying about rate limits | nothing: auto failover is on by default |
 | Use several accounts for one provider | Providers → **Accounts** on that provider |
+| Let a local model route every task | Providers → Local models → **Make it the brain** |
 | Get an unlimited local fallback | Providers → Local models → **Install Ollama and the model** |
 | Watch the agent work | `/live` or the Live button in the header |
 | Have a second model review the work | Routing → Failover → **Advisor** |

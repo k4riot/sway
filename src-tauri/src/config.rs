@@ -59,6 +59,8 @@ pub struct Settings {
     pub local_fallback: serde_json::Value,
     /// Advisor model that reviews at checkpoints ({ model, onDone, onRepeat }).
     pub advisor: serde_json::Value,
+    /// Local "brain" that picks a model for each task and checks the work ({ on, model, review, redos }).
+    pub local_brain: serde_json::Value,
 }
 
 impl Default for Settings {
@@ -94,6 +96,7 @@ impl Default for Settings {
             custom_gateways: Vec::new(),
             local_fallback: serde_json::Value::Null,
             advisor: serde_json::Value::Null,
+            local_brain: serde_json::Value::Null,
         }
     }
 }

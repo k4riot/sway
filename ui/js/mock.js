@@ -12,7 +12,7 @@ export function createMock() {
   const model = { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', provider: 'anthropic', reasoning: true, input: ['text', 'image'], contextWindow: 1000000, cost: { input: 5, output: 25 } };
   const messages = [];
   const R = (id, name, i, o, ctx = 1050000) => ({ id, name, provider: 'radius', reasoning: true, input: ['text', 'image'], contextWindow: ctx, cost: { input: i, output: o } });
-  const MODELS = [R('kimi-k3.1-pro', 'Kimi K3.1 Pro', 2, 10), R('gemini-3.8-flash', 'Gemini 3.8 Flash', 0.75, 3.75), R('gemini-4-argon', 'Gemini 4 Argon', 4, 20), R('gemini-4-hydrogen', 'Gemini 4 Hydrogen', 1.5, 7.5), R('gemini-4-neon', 'Gemini 4 Neon', 3, 15), R('gpt-6.1-terra', 'GPT 6.1 Terra', 1, 5, 272000), R('mistral-large-4', 'Mistral Large 4', 0.7, 2.1), R('cheap', 'Cheap', 0.3, 1.2, 1000000), R('balanced', 'Balanced', 1, 4), R('recursive/flint', 'Flint (free, trains on data)', 0, 0, 262000), { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', provider: 'anthropic', reasoning: true, input: ['text', 'image'], contextWindow: 1000000, cost: { input: 5, output: 25 } }];
+  const MODELS = [R('kimi-k3.1-pro', 'Kimi K3.1 Pro', 2, 10), R('gemini-3.8-flash', 'Gemini 3.8 Flash', 0.75, 3.75), R('gemini-4-argon', 'Gemini 4 Argon', 4, 20), R('gemini-4-hydrogen', 'Gemini 4 Hydrogen', 1.5, 7.5), R('gemini-4-neon', 'Gemini 4 Neon', 3, 15), R('gpt-6.1-terra', 'GPT 6.1 Terra', 1, 5, 272000), R('mistral-large-4', 'Mistral Large 4', 0.7, 2.1), R('cheap', 'Cheap', 0.3, 1.2, 1000000), R('balanced', 'Balanced', 1, 4), R('recursive/flint', 'Flint (free, trains on data)', 0, 0, 262000), { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', provider: 'anthropic', reasoning: true, input: ['text', 'image'], contextWindow: 1000000, cost: { input: 5, output: 25 } }, ...(localStorage.getItem('mock.local') ? [{ id: 'sway-local', name: 'Qwen 3.5 4B Claude-Opus Abliterated (local, unlimited)', provider: 'ollama', baseUrl: 'http://localhost:11434/v1', input: ['text'], contextWindow: 24576, cost: { input: 0, output: 0 } }] : [])];
   let current = MODELS[8];
   let thinking = 'medium';
 
@@ -129,6 +129,15 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
           const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
           out({ type: 'agent_start' }); out({ type: 'message_start', message: u }); out({ type: 'message_end', message: u });
           const a = { role: 'assistant', content: [], model: current.id, provider: 'radius', stopReason: 'error', errorMessage: '429 Usage limit reached for kimi-k3.1-pro, resets in 2 hours', usage: { input: 0, output: 0 } };
+          out({ type: 'message_start', message: { ...a, stopReason: 'pending' } }); out({ type: 'message_end', message: a });
+          out({ type: 'agent_end', messages: [], willRetry: false }); out({ type: 'agent_settled', aborted: false });
+          return;
+        }
+        // [length]: the local model's context fills up and the answer stops after a few hundred tokens.
+        if (/\[length\]/.test(cmd.message) && current.id === 'sway-local') {
+          const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
+          out({ type: 'agent_start' }); out({ type: 'message_start', message: u }); out({ type: 'message_end', message: u });
+          const a = { role: 'assistant', content: [{ type: 'text', text: 'Let me look at the renderer first. The resize path' }], model: current.id, provider: current.provider, stopReason: 'length', usage: { input: 24100, output: 313 } };
           out({ type: 'message_start', message: { ...a, stopReason: 'pending' } }); out({ type: 'message_end', message: a });
           out({ type: 'agent_end', messages: [], willRetry: false }); out({ type: 'agent_settled', aborted: false });
           return;
@@ -267,6 +276,20 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'gateway_connect': case 'gateway_refresh': await new Promise((r) => setTimeout(r, 600)); return { models: 214 };
         case 'hardware_info': await new Promise((r) => setTimeout(r, 300)); return { gpu: 'NVIDIA GeForce RTX 4070', vramGb: 12, ramGb: 32, ollama: false };
         case 'local_model_setup': return null;
+        case 'local_model_tune': await new Promise((r) => setTimeout(r, 200)); return null;
+        case 'brain_chat': {
+          await new Promise((r) => setTimeout(r, 600));
+          window.__brainCalls = (window.__brainCalls || 0) + 1;
+          if (/router/.test(args.system)) {
+            const lines = args.user.split('\n').filter((l) => /^\d+\. /.test(l));
+            const find = (re) => lines.findIndex((l) => re.test(l)) + 1;
+            const hard = /refactor|fix|debug|implement|tests/i.test(args.user);
+            const order = hard ? [find(/Claude Opus/), find(/Kimi/), find(/Balanced/)] : [find(/Flint/), find(/Cheap/)];
+            return JSON.stringify({ order: order.filter((n) => n > 0), why: hard ? 'multi-file debugging needs the strongest model' : 'quick question, a free model is enough' });
+          }
+          if (/\[poor\]/.test(args.user) && !window.__brainFailed) { window.__brainFailed = true; return '<think>hmm</think>{"ok":false,"why":"It stopped before running the tests it was asked to run."}'; }
+          return '{"ok":true}';
+        }
         case 'graphify_status': {
           const mode = localStorage.getItem('mock.graphify') || 'built';
           const built = mode === 'built';

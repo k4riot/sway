@@ -15,6 +15,7 @@ const LANES = [
 ];
 
 const short = (m) => (m ? (m.name || m.id || '').replace(/\s*\(.*\)\s*$/, '') : '—');
+const tiny = (m) => short(m).replace(/\s*(Claude-Opus\s*)?Abliterated\b/i, '').replace(/\s*\(QAT\)/i, '');
 const clock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
 export class LiveView {
@@ -103,6 +104,9 @@ export class LiveView {
 
   onAdvisor(text) { this.push('adv', 'advisor', text); }
 
+  /** Local brain activity (picking a model, checking the work). */
+  onBrain(text) { this.push('fork', 'brain', text); this.render(); }
+
   soon() {
     if (!this.open || this.raf) return;
     this.raf = requestAnimationFrame(() => { this.raf = 0; this.render(); });
@@ -143,12 +147,15 @@ export class LiveView {
 
     const f = this.forks;
     const fmax = Math.max(1, f.pick, f.failover, f.account);
-    const forkBox = box('.forks',
-      h('div.lv-row', h('span.lv-box-title.g', 'Sway router · fork layer'), h('span.lv-dim', 'forks'), h('b.lv-num', String(f.total))),
+    const brain = app.brainModel?.();
+    const lb = app.lb || {};
+    const forkBox = box('.forks' + (lb.busy ? '.busy' : ''),
+      h('div.lv-row', h('span.lv-box-title.g', brain ? `local brain · ${tiny(brain)}` : 'Sway router · fork layer'), h('span.lv-dim', 'forks'), h('b.lv-num', String(f.total))),
+      brain ? h('div.lv-dim', lb.busy === 'picking' ? '◌ reading the task, picking a model' : lb.busy === 'checking' ? '◌ checking the work' : `picks ${lb.picks || 0} · checks ${lb.reviews || 0} · handed over ${lb.redos || 0}`) : null,
       h('div.lv-fork', h('span', 'which model'), bar(f.pick / fmax, '.g'), h('span.lv-dim', String(f.pick))),
       h('div.lv-fork', h('span', 'failover'), bar(f.failover / fmax, '.g'), h('span.lv-dim', String(f.failover))),
       h('div.lv-fork', h('span', 'which account'), bar(f.account / fmax, '.g'), h('span.lv-dim', String(f.account))),
-      h('div.lv-dim.lv-ell', f.last ? '» ' + f.last : 'decides in code · no model call'));
+      h('div.lv-dim.lv-ell', f.last ? '» ' + f.last : brain ? 'picks the best of your models for each task' : 'decides in code · no model call'));
 
     const lanes = h('div.lv-lanes', LANES.map((l) => {
       const s = this.lanes[l.id];
@@ -170,12 +177,12 @@ export class LiveView {
     const cwd = (app.state.cwd || '').split(/[\\/]/).filter(Boolean).pop() || '~';
     const status = h('div.lv-status',
       h('div', h('span.lv-dim', `~/${cwd} $ `), `sway --model ${lead?.id || '?'}${adv ? ` --advisor ${adv.id}` : ''}`),
-      h('div', h('span.b', 'tools '), h('span', `[${activeLanes}/${LANES.length}]`), '  ', h('span.p', 'advisor '), h('span', `[${phase === 'advisor' ? 'advising' : adv ? 'on call' : 'off'}]`), '  ', h('span.g', 'router '), h('span', `[${f.total} forks]`)));
+      h('div', h('span.b', 'tools '), h('span', `[${activeLanes}/${LANES.length}]`), '  ', h('span.p', 'advisor '), h('span', `[${phase === 'advisor' ? 'advising' : adv ? 'on call' : 'off'}]`), '  ', h('span.g', brain ? 'brain ' : 'router '), h('span', `[${f.total} forks]`)));
 
     this.el.replaceChildren(
       h('div.lv-chrome', h('i'), h('i'), h('i'), h('span', `~/${cwd} — sway live`), h('button.icon-btn', { title: 'Close', html: ICONS.x, on: { click: () => this.toggle(false) } })),
-      h('div.lv-head', h('b', 'SWAY LIVE'), h('span.o', `${short(lead).toUpperCase()} BUILDS`), h('span.p', adv ? `${short(adv).toUpperCase()} REVIEWS` : 'NO ADVISOR')),
-      h('div.lv-legend', h('span.o', '■ lead'), h('span.b', '■ tools'), h('span.g', '■ router'), h('span.p', '■ advisor')),
+      h('div.lv-head', h('b', 'SWAY LIVE'), brain ? h('span.g', 'LOCAL BRAIN ROUTES') : null, h('span.o', `${short(lead).toUpperCase()} BUILDS`), h('span.p', adv ? `${short(adv).toUpperCase()} REVIEWS` : 'NO ADVISOR')),
+      h('div.lv-legend', h('span.o', '■ lead'), h('span.b', '■ tools'), h('span.g', brain ? '■ brain' : '■ router'), h('span.p', '■ advisor')),
       h('div.lv-grid', advisorCol,
         h('div.lv-flow', leadBox, h('div.lv-wire' + (this.lead.busy ? '.on' : '')), forkBox,
           h('div.lv-mid', 'delegate to tools · ', h('span.b', `${this.lead.turnTools} this turn`)), h('div.lv-wire' + (activeLanes ? '.on' : '')),

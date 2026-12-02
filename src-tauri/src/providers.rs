@@ -131,6 +131,92 @@ fn http_get_local(port: u16, path: &str) -> Option<String> {
     ok.then(|| body.to_string())
 }
 
+/// Minimal HTTP/1.0 POST of JSON to localhost. Returns (status ok, body).
+fn http_post_local(port: u16, path: &str, body: &str, timeout: Duration) -> Result<(bool, String), String> {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(800)).map_err(|_| "Ollama isn't running".to_string())?;
+    s.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    s.set_write_timeout(Some(Duration::from_secs(5))).map_err(|e| e.to_string())?;
+    write!(
+        s,
+        "POST {path} HTTP/1.0\r\nHost: localhost:{port}\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    s.take(8 * 1024 * 1024).read_to_end(&mut buf).map_err(|e| format!("No answer from the local model ({e})"))?;
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").ok_or("Bad answer from Ollama")?;
+    let ok = head.lines().next().map(|l| l.contains(" 200")).unwrap_or(false);
+    Ok((ok, body.to_string()))
+}
+
+/// Strips a reasoning block (<think>…</think>) some local models put before the answer.
+fn strip_think(text: &str) -> String {
+    let mut t = text.to_string();
+    while let (Some(a), Some(b)) = (t.find("<think>"), t.find("</think>")) {
+        if b < a {
+            break;
+        }
+        t.replace_range(a..b + "</think>".len(), "");
+    }
+    t.trim().to_string()
+}
+
+/// One short, JSON-only chat with a local Ollama model: the "brain" that routes work to the other
+/// models. It gets a small prompt of its own (never pi's full agent context), so it stays fast.
+pub fn brain_chat(port: u16, model: &str, system: &str, user: &str, max_tokens: u32) -> Result<String, String> {
+    let make = |think: bool| {
+        let mut v = serde_json::json!({
+            "model": model,
+            "stream": false,
+            "format": "json",
+            "keep_alive": "30m",
+            "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }],
+            "options": { "temperature": 0.1, "num_predict": max_tokens.clamp(32, 2048), "num_ctx": 8192 },
+        });
+        if !think {
+            v["think"] = Value::Bool(false);
+        }
+        v.to_string()
+    };
+    let timeout = Duration::from_secs(60);
+    let (mut ok, mut body) = http_post_local(port, "/api/chat", &make(false), timeout)?;
+    // Models without a thinking switch reject "think": ask again without it.
+    if !ok && body.to_lowercase().contains("think") {
+        (ok, body) = http_post_local(port, "/api/chat", &make(true), timeout)?;
+    }
+    let v: Value = serde_json::from_str(&body).map_err(|_| "Bad answer from the local model".to_string())?;
+    if !ok {
+        return Err(v.get("error").and_then(Value::as_str).unwrap_or("The local model failed").to_string());
+    }
+    let content = v.pointer("/message/content").and_then(Value::as_str).unwrap_or("");
+    Ok(strip_think(content))
+}
+
+/// Gives the local model a bigger context window (and Ollama a lighter memory cache) without a new
+/// download: re-creates sway-local from the same model. Runs hidden.
+pub fn local_tune(model: &str, ctx: u32) -> Result<(), String> {
+    let ctx = ctx.clamp(4096, 131072);
+    if !valid_model_tag(model) {
+        return Err("Invalid model name".into());
+    }
+    let script = format!(
+        r#"$ErrorActionPreference = 'Stop'
+[Environment]::SetEnvironmentVariable('OLLAMA_FLASH_ATTENTION', '1', 'User')
+[Environment]::SetEnvironmentVariable('OLLAMA_KV_CACHE_TYPE', 'q8_0', 'User')
+$o = (Get-Command ollama -ErrorAction SilentlyContinue).Source
+if (-not $o) {{ $o = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" }}
+if (-not (Test-Path $o)) {{ throw 'Ollama is not installed' }}
+$mf = Join-Path $env:TEMP 'sway-local.Modelfile'
+Set-Content -Path $mf -Value "FROM {model}`nPARAMETER num_ctx {ctx}" -Encoding ascii
+& $o create sway-local -f $mf 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {{ throw 'ollama create failed' }}
+"#
+    );
+    crate::plugins::run_powershell(&script)
+}
+
 fn model_ids(body: &str) -> Vec<String> {
     let v: Value = match serde_json::from_str(body) {
         Ok(v) => v,

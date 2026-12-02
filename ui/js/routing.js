@@ -35,6 +35,7 @@ function toggleRow(label, help, checked, onChange) {
 
 /** Short label for the topbar button. */
 export function routingSummary(app) {
+  if (app.brainCfg?.().on) return { text: 'Local brain', on: true };
   const r = app.activeRoute();
   if (r) return { text: r.name, on: true };
   const f = app.failoverCfg();
@@ -86,6 +87,27 @@ export async function openRouting(app, opts = {}) {
       toggleRow('Step in on repeated errors', 'When the same error happens twice, the advisor diagnoses it and tells your model what to change', cur.onRepeat, (v) => save({ onRepeat: v })));
   }
 
+  function brainRow() {
+    const cur = app.brainCfg();
+    const all = app.modelsCache?.all || models;
+    const local = all.filter((m) => m.provider === 'ollama' || /localhost|127\.0\.0\.1/.test(String(m.baseUrl || '')));
+    const save = (patch) => app.updateSettings({ localBrain: { ...app.brainCfg(), ...patch } }).then(() => { app.renderRoutingButton(); app.renderModelChip(); app.live?.render(); });
+    if (!local.length) {
+      return h('div.help', { style: { margin: '6px 0 10px' } }, 'Set up a local model first (Providers → Local models). It becomes the brain that picks the best of your models for every task.',
+        h('div', { style: { marginTop: '8px' } }, h('button.btn.sm', { on: { click: () => { close(); app.connect.show(); } } }, 'Open Providers')));
+    }
+    const sel = h('select', ...local.map((m) => h('option', { value: `${m.provider}/${m.id}`, selected: `${m.provider}/${m.id}` === cur.model }, `${m.name || m.id}`)));
+    sel.addEventListener('change', () => save({ model: sel.value }));
+    const redos = h('select', { style: { width: 'auto', minWidth: '170px' } }, ...[[0, 'Never'], [1, 'Once'], [2, 'Up to twice'], [3, 'Up to 3 times']].map(([v, l]) => h('option', { value: String(v), selected: v === cur.redos }, l)));
+    redos.addEventListener('change', () => save({ redos: Number(redos.value) }));
+    return h('div',
+      toggleRow('Local brain routes the work', 'A model on your PC reads each task and hands it to the best of your models (subscriptions and free first, the strongest for hard work). Limits and errors move to its next pick.', cur.on, (v) => save({ on: v })),
+      h('div.field', { style: { margin: '6px 0 8px' } }, sel,
+        h('div.help', 'It only sees a short summary of the task, never your whole chat, so it answers in a second or two and barely uses your PC.')),
+      toggleRow('Check the work', 'After each task the brain checks the result; if it falls short, the next best model takes over and fixes it', cur.review, (v) => save({ review: v })),
+      h('div.field.row-inline', { style: { margin: '6px 0 10px', display: 'flex', gap: '10px', alignItems: 'center' } }, h('span.label', 'Hand poor work to another model'), redos));
+  }
+
   function failoverTab() {
     const cfg = { ...app.failoverCfg(), models: [...app.failoverCfg().models] };
     const selected = new Set(cfg.models);
@@ -103,6 +125,9 @@ export async function openRouting(app, opts = {}) {
       onToggle: (k, on) => { if (on) { selected.add(k); cfg.models.push(k); } else { selected.delete(k); cfg.models = cfg.models.filter((x) => x !== k); } order.set(cfg.models); },
     });
     body.replaceChildren(
+      h('div.settings-sec', { style: { marginTop: '0' } }, 'Local brain'),
+      brainRow(),
+      h('div.settings-sec', 'Failover'),
       toggleRow('Auto failover', 'Reroute automatically instead of stopping', cfg.enabled, (v) => { cfg.enabled = v; }),
       h('div.settings-sec', 'Reroute when the model…'),
       toggleRow('Hits a rate or usage limit', 'Benched for the time the provider says ("resets in 2h"), then used again', cfg.onLimits, (v) => { cfg.onLimits = v; }),
@@ -121,10 +146,10 @@ export async function openRouting(app, opts = {}) {
         h('div', h('div.label.col-label', 'Backup models (your providers)'), list.el),
         h('div', h('div.label.col-label', 'Order in use'), order.el)));
     const benched = [...app.router.cooldown.keys()].filter((k) => app.router.cooldownLeft(k));
-    foot.replaceChildren(h('div.help', 'Auto routes use their own models but follow these triggers.'), h('span.spacer'),
+    foot.replaceChildren(...[h('div.help', 'Auto routes use their own models but follow these triggers.'), h('span.spacer'),
       benched.length ? h('button.btn', { title: 'Models skipped because they hit a limit. Clear them if you topped up or the quota reset early.', on: { click: () => { for (const k of benched) app.router.clearCooldown(k); toast(`${benched.length} benched model${benched.length === 1 ? '' : 's'} cleared.`, 'success'); render(); } } }, `Clear ${benched.length} benched`) : null,
       h('button.btn', { on: { click: close } }, 'Close'),
-      h('button.btn.primary', { on: { click: async () => { await app.updateSettings({ failover: cfg }); app.renderModelChip(); app.renderRoutingButton(); toast(cfg.enabled ? `Auto failover on · ${cfg.models.length ? cfg.models.length + ' backups' : 'automatic backups'}` : 'Auto failover off', 'success', { timeout: 2000 }); close(); } } }, 'Save failover'));
+      h('button.btn.primary', { on: { click: async () => { await app.updateSettings({ failover: cfg }); app.renderModelChip(); app.renderRoutingButton(); toast(cfg.enabled ? `Auto failover on · ${cfg.models.length ? cfg.models.length + ' backups' : 'automatic backups'}` : 'Auto failover off', 'success', { timeout: 2000 }); close(); } } }, 'Save failover')].filter(Boolean));
   }
 
   // ---------------------------------------------------------------- routes

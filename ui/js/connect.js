@@ -44,14 +44,46 @@ const GATEWAYS = [
 export function recommendLocal(hw) {
   const v = hw?.vramGb || 0;
   const ram = hw?.ramGb || 0;
-  if (v >= 22) return { tag: 'huihui_ai/Qwen3.6-abliterated:35b', name: 'Qwen 3.6 35B-A3B Abliterated', size: '24 GB', ctx: 32768, why: 'The smartest uncensored model that fits: strong coding, tools and reasoning, and only 3B parameters active per token, so it stays fast.' };
-  if (v >= 15) return { tag: 'huihui_ai/gemma-4-abliterated:26b-qat', name: 'Gemma 4 26B-A4B Abliterated (QAT)', size: '18 GB', ctx: 32768, why: 'Mixture-of-experts with 4B active per token: near-30B quality at small-model speed, quantization-aware so it loses little at 4-bit.' };
-  if (v >= 10) return { tag: 'huihui_ai/gemma-4-abliterated:latest', name: 'Gemma 4 12B Abliterated', size: '9.6 GB', ctx: 32768, why: 'Fits fully in your video memory for full speed, with a 128K-capable context and image input.' };
+  // pi's own instructions and tools take ~20-25K tokens, so every pick gets at least 32K of context
+  // (with Ollama's lighter q8 memory cache) or it would run out of room before it can answer.
+  if (v >= 22) return { tag: 'huihui_ai/Qwen3.6-abliterated:35b', name: 'Qwen 3.6 35B-A3B Abliterated', size: '24 GB', ctx: 65536, why: 'The smartest uncensored model that fits: strong coding, tools and reasoning, and only 3B parameters active per token, so it stays fast.' };
+  if (v >= 15) return { tag: 'huihui_ai/gemma-4-abliterated:26b-qat', name: 'Gemma 4 26B-A4B Abliterated (QAT)', size: '18 GB', ctx: 49152, why: 'Mixture-of-experts with 4B active per token: near-30B quality at small-model speed, quantization-aware so it loses little at 4-bit.' };
+  if (v >= 10) return { tag: 'huihui_ai/gemma-4-abliterated:latest', name: 'Gemma 4 12B Abliterated', size: '9.6 GB', ctx: 49152, why: 'Fits fully in your video memory for full speed, with a 128K-capable context and image input.' };
   // 9B models are 6.4-6.6 GB, so they only run fully on the GPU from 8 GB of video memory up.
-  if (v >= 8) return { tag: 'huihui_ai/qwen3.5-abliterated:9b-OmniCoder', name: 'Qwen 3.5 9B OmniCoder Abliterated', size: '6.4 GB', ctx: 16384, why: 'A coding-tuned 9B that runs entirely on your GPU, with tool calling for agent work.' };
-  if (v >= 5) return { tag: 'huihui_ai/qwen3.5-abliterated:4b-Claude', name: 'Qwen 3.5 4B Claude-Opus Abliterated', size: '3.4 GB', ctx: 24576, why: 'Fits entirely in your video memory with room for a long context, so it is the fastest and lightest option, and its Claude Opus distillation makes it reason well above a plain 4B. (A 9B would not fit in your GPU and would run much slower.)' };
-  if (ram >= 16) return { tag: 'huihui_ai/qwen3.5-abliterated:4b', name: 'Qwen 3.5 4B Abliterated', size: '≈3 GB', ctx: 16384, why: 'Runs on the processor without a big GPU and stays responsive.' };
-  return { tag: 'huihui_ai/qwen3.5-abliterated:2b', name: 'Qwen 3.5 2B Abliterated', size: '≈2 GB', ctx: 8192, why: 'Small enough to run on this PC without slowing it down.' };
+  if (v >= 8) return { tag: 'huihui_ai/qwen3.5-abliterated:9b-OmniCoder', name: 'Qwen 3.5 9B OmniCoder Abliterated', size: '6.4 GB', ctx: 32768, why: 'A coding-tuned 9B that runs entirely on your GPU, with tool calling for agent work.' };
+  if (v >= 5) return { tag: 'huihui_ai/qwen3.5-abliterated:4b-Claude', name: 'Qwen 3.5 4B Claude-Opus Abliterated', size: '3.4 GB', ctx: 40960, why: 'Fits entirely in your video memory with room for a long context, so it is the fastest and lightest option, and its Claude Opus distillation makes it reason well above a plain 4B. (A 9B would not fit in your GPU and would run much slower.)' };
+  if (ram >= 16) return { tag: 'huihui_ai/qwen3.5-abliterated:4b', name: 'Qwen 3.5 4B Abliterated', size: '≈3 GB', ctx: 32768, why: 'Runs on the processor without a big GPU and stays responsive.' };
+  return { tag: 'huihui_ai/qwen3.5-abliterated:2b', name: 'Qwen 3.5 2B Abliterated', size: '≈2 GB', ctx: 32768, why: 'Small enough to run on this PC without slowing it down.' };
+}
+
+/** The context window Sway now gives a local model it set up (older setups got less). */
+export function localCtxFor(tag) {
+  const tiers = [[22, 32], [15, 32], [10, 32], [8, 32], [5, 16], [0, 16], [0, 0]].map(([vramGb, ramGb]) => recommendLocal({ vramGb, ramGb }));
+  return tiers.find((r) => r.tag === tag)?.ctx || 32768;
+}
+
+/**
+ * Older local setups had too small a context window: pi's instructions filled it and answers
+ * stopped after a few hundred tokens ("hit the output token limit"). Re-create sway-local with
+ * the bigger window (no download) and tell pi.
+ */
+export async function tuneLocal(app) {
+  const cur = app.settings.localFallback;
+  if (!cur?.tag) return;
+  const want = localCtxFor(cur.tag);
+  if ((cur.ctx || 0) >= want) return;
+  try { await invoke('local_model_tune', { model: cur.tag, ctx: want }); } catch { return; }
+  let baseUrl = 'http://localhost:11434/v1';
+  try { baseUrl = (await invoke('probe_local_models')).find((s) => s.id === 'ollama')?.baseUrl || baseUrl; } catch { /* default */ }
+  try {
+    await invoke('models_config_add', {
+      provider: { id: 'ollama', name: 'Ollama', baseUrl, api: 'openai-completions', apiKey: 'ollama' },
+      model: { id: 'sway-local', name: `${cur.name} (local, unlimited)`, input: ['text'], contextWindow: want, maxTokens: 8192, reasoning: false, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+    });
+  } catch { return; }
+  await app.updateSettings({ localFallback: { ...cur, ctx: want } });
+  if (!app.state.isStreaming) await app.connect.reloadPi();
+  toast(`Your local model now has a ${Math.round(want / 1024)}K context window, so long tasks no longer get cut off.`, 'success', { timeout: 6000 });
 }
 
 export const LOCAL_FALLBACK = 'ollama/sway-local';
@@ -124,14 +156,19 @@ export class ConnectView {
     const specs = [hw.gpu ? `${hw.gpu}${hw.vramGb ? ` · ${hw.vramGb} GB video memory` : ''}` : 'No dedicated graphics card found', hw.ramGb ? `${hw.ramGb} GB RAM` : ''].filter(Boolean).join(' · ');
     const head = h('div.cx-rec-head',
       h('div.cx-rec-ico', { html: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h4v4H7zM15 10h2M15 14h2"/></svg>' }),
-      h('div', h('div.cx-rec-title', active ? 'Unlimited fallback is on' : 'Never run out: an unlimited model on your PC'), h('div.cx-sub', specs)),
-      active ? h('span.pill.ok', 'Active') : null);
+      h('div', h('div.cx-rec-title', active ? (this.app.brainCfg().on ? 'Local brain is on' : 'Unlimited fallback is on') : 'Never run out: an unlimited model on your PC'), h('div.cx-sub', specs)),
+      active ? h('span.pill.ok', this.app.brainCfg().on ? 'Brain' : 'Active') : null);
     const model = h('div.cx-rec-model',
       h('div', h('b', active ? cur.name : rec.name), h('span.cx-muted', ` · ${active ? 'running locally' : rec.size + ' download'} · uncensored · free forever`)),
-      h('div.cx-sub', active ? 'When every account and model is out of quota or credit, Sway finishes the task on this model. It only uses your PC while it works, and unloads after a few idle minutes.' : rec.why));
+      h('div.cx-sub', active ? (this.app.brainCfg().on
+        ? 'It reads each task, hands it to the best of your models (subscriptions first), switches on errors and limits, and checks the result. If everything else is out, it does the work itself.'
+        : 'When every account and model is out of quota or credit, Sway finishes the task on this model. Or make it the brain: it picks the best of your models for each task and checks the work.') : rec.why));
     let actions;
     if (active) {
-      actions = h('div.cx-actions', h('button.btn.sm', { on: { click: () => this.setupLocal(rec) } }, rec.tag === cur.tag ? 'Reinstall' : `Switch to ${rec.name}`));
+      const brainOn = this.app.brainCfg().on;
+      actions = h('div.cx-actions',
+        h('button.btn.sm' + (brainOn ? '' : '.primary'), { title: 'The local model picks the best of your models for each task, hands the work over and checks the result', on: { click: async () => { await this.app.updateSettings({ localBrain: { ...this.app.brainCfg(), on: !brainOn, model: LOCAL_FALLBACK } }); this.app.renderRoutingButton(); this.app.renderModelChip(); this.app.live?.render(); this.renderRec(); toast(brainOn ? 'Local brain off' : 'Local brain on: it now picks the model for every task', 'success', { timeout: 3500 }); } } }, brainOn ? 'Turn off the brain' : 'Make it the brain'),
+        h('button.btn.sm', { on: { click: () => this.setupLocal(rec) } }, rec.tag === cur.tag ? 'Reinstall' : `Switch to ${rec.name}`));
     } else if (waiting) {
       actions = h('div.cx-actions',
         h('span.cx-muted', 'Downloading in the console window. When it says Done: '),

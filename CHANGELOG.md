@@ -5,6 +5,11 @@ All notable changes to Sway. The newest changes are at the top.
 ## Unreleased
 
 ### ✨ Highlights
+- **Local brain**. Your local model can now run the show: it reads each task and hands it to the best of
+  your models (subscriptions and free first, the strongest for hard work), with ranked backups for limits and
+  errors. After the work it checks the result, and if it falls short the next best model takes over and fixes
+  it. It only sees a short summary of the task, so it answers in a second or two. Turn it on with
+  **Make it the brain** in Providers → Local models, or in Routing → Failover → Local brain.
 - **Live view** (`/live` or the header button). A terminal-style map of what the agent is doing right now:
   the lead model, Sway's router decisions (model picks, failovers, account switches), live tool lanes for
   search, grep, read, edit and shell with counts and errors, the advisor column, a colour-coded session log
@@ -50,6 +55,10 @@ All notable changes to Sway. The newest changes are at the top.
   route list is out, then to the local model.
 
 ### Fixed
+- Local models no longer stop after a few hundred tokens with "Response hit the output token limit": pi's
+  instructions were filling their context window. Local setups now get a 32K–64K window with a lighter q8
+  memory cache (existing setups are upgraded automatically, no download), and when any model runs out of room
+  Sway hands the task to a model with more room, or compacts the chat and continues.
 - Failover no longer loops on daily quotas: models benched until their reset are never re-picked, pi's
   pointless retries on quota and credit errors are skipped, and a clear notice is shown when everything is
   out instead of sending anyway.
