@@ -113,8 +113,14 @@ export class ConnectView {
       n > 1 ? `${n} accounts` : 'Accounts');
   }
 
+  /** Built-in gateways plus the ones you added (any OpenAI-compatible address). */
+  gateways() {
+    const mine = (this.app.settings.customGateways || []).filter((g) => g && g.id && g.base && !GATEWAYS.some((b) => b.id === g.id));
+    return [...GATEWAYS, ...mine.map((g) => ({ ...g, sub: g.base.replace(/^https:\/\//, ''), custom: true }))];
+  }
+
   renderGateways() {
-    this.gwGrid.replaceChildren(...GATEWAYS.map((g) => {
+    this.gwGrid.replaceChildren(...this.gateways().map((g) => {
       const e = this.entry(g.id);
       const n = this.counts?.get(g.id) || 0;
       const input = h('input', { type: 'password', placeholder: e?.hint ? `Saved key ${e.hint} · paste to replace` : 'Paste API key', spellcheck: 'false', autocomplete: 'off' });
@@ -127,8 +133,51 @@ export class ConnectView {
         h('div.cx-row', input, go),
         e ? h('div.cx-actions.cx-mini',
           h('button.btn.sm', { on: { click: (ev) => this.refreshGateway(g, ev.currentTarget) } }, 'Refresh models'),
-          this.accountsBtn(g.id, g.name, 'api_key')) : null);
-    }));
+          this.accountsBtn(g.id, g.name, 'api_key')) : null,
+        g.custom && !e ? h('div.cx-actions.cx-mini', h('button.cx-link.inline', { on: { click: () => this.removeGateway(g) } }, 'Remove')) : null);
+    }), this.addGatewayCard());
+  }
+
+  /** "Any gateway": name + OpenAI-compatible address + key; models are loaded live like the others. */
+  addGatewayCard() {
+    this.gwName = h('input', { type: 'text', placeholder: 'Name, e.g. Routeva', spellcheck: 'false' });
+    this.gwUrl = h('input', { type: 'text', placeholder: 'https://api.example.com/v1', spellcheck: 'false' });
+    this.gwKey = h('input', { type: 'password', placeholder: 'Paste API key', spellcheck: 'false', autocomplete: 'off' });
+    const go = h('button.btn.sm.primary', { on: { click: async () => {
+      const name = this.gwName.value.trim();
+      let base = this.gwUrl.value.trim().replace(/\/+$/, '').replace(/\/(chat\/completions|models)$/, '');
+      const id = name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+      if (!name || !id) { this.gwName.focus(); return; }
+      if (!/^https:\/\//i.test(base)) { toast('The address must start with https://', 'warning'); this.gwUrl.focus(); return; }
+      if (!this.gwKey.value.trim()) { this.gwKey.focus(); return; }
+      const g = { id, name, base };
+      const ok = await this.connectGateway(g, this.gwKey, go);
+      if (ok) {
+        const list = (this.app.settings.customGateways || []).filter((x) => x.id !== id);
+        await this.app.updateSettings({ customGateways: [...list, g] });
+        this.renderGateways();
+      }
+    } } }, 'Connect');
+    this.gwKey.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') go.click(); });
+    return h('div.cx-card.cx-add-gw',
+      h('div.cx-card-head', h('div', h('div.cx-name', 'Add any gateway'), h('div.cx-sub', 'Any OpenAI-compatible service: Sway loads its model list with your key'))),
+      h('div.cx-row', this.gwName, this.gwUrl),
+      h('div.cx-row', this.gwKey, go));
+  }
+
+  /** Opens the Add-any-gateway card with name and address filled, ready for the key. */
+  async prefillGateway(name, base) {
+    if (!this.open) await this.show();
+    if (!this.gwName) return;
+    this.gwName.value = name;
+    this.gwUrl.value = base;
+    this.gwKey.closest('.cx-card').scrollIntoView({ block: 'center' });
+    this.gwKey.focus();
+  }
+
+  async removeGateway(g) {
+    await this.app.updateSettings({ customGateways: (this.app.settings.customGateways || []).filter((x) => x.id !== g.id) });
+    this.renderGateways();
   }
 
   async connectGateway(g, input, btn) {
@@ -143,11 +192,13 @@ export class ConnectView {
       await this.reloadPi();
       await this.refresh();
       toast(`${g.name} connected: ${r.models} models.`, 'success');
+      return true;
     } catch (e) {
       toast(String(e), 'error');
+      return false;
     } finally {
       btn.disabled = false;
-      btn.textContent = this.entry(g.id) ? 'Update' : 'Connect';
+      if (btn.isConnected) btn.textContent = this.entry(g.id) ? 'Update' : 'Connect';
     }
   }
 

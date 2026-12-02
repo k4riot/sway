@@ -53,6 +53,8 @@ pub struct Settings {
     pub installed_plugins: serde_json::Value,
     /// Per provider: "failover" (switch accounts on limits) or "cycle" (take turns every prompt).
     pub account_rotation: serde_json::Value,
+    /// OpenAI-compatible gateways added in Providers ({ id, name, base }).
+    pub custom_gateways: Vec<serde_json::Value>,
 }
 
 impl Default for Settings {
@@ -85,6 +87,7 @@ impl Default for Settings {
             model_instructions: Default::default(),
             installed_plugins: serde_json::Value::Object(Default::default()),
             account_rotation: serde_json::Value::Object(Default::default()),
+            custom_gateways: Vec::new(),
         }
     }
 }
