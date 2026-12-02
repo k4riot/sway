@@ -22,8 +22,42 @@ runs out of quota, and has a PIN-locked <b>Private mode</b> that keeps its chats
   <a href="https://github.com/k4riot/sway/releases/latest"><b>⬇️ Download Sway for Windows</b></a> &nbsp;·&nbsp;
   <a href="#-install-in-one-prompt">Install with one prompt</a> &nbsp;·&nbsp;
   <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp;
   <a href="https://patreon.com/k4riot">Support on Patreon</a>
 </p>
+
+---
+
+## 🆕 What's new
+
+<table>
+  <tr>
+    <td width="64%"><img src="docs/screenshots/live.png" alt="Live view next to the chat"></td>
+    <td width="36%"><img src="docs/screenshots/live-panel.png" alt="Live view close-up: lead, router forks, tool lanes, advisor"></td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <b>📡 Live view</b>: watch the agent work. The lead model, every router decision (model picks, failovers,
+      account switches), live lanes for search, grep, read, edit and shell, the advisor and a session log, all
+      updating as it happens. Open it with <code>/live</code> or the header button.<br>
+      <b>🧑‍🏫 Advisor</b>: a stronger model reviews the work before it's called done and steps in on repeated errors.
+      It never writes code; your main model applies the advice.
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/graph.png" alt="Knowledge graph of a project"><br><b>🕸️ Knowledge graph</b>: map any project with Graphify, then ask it questions</td>
+    <td width="50%"><img src="docs/screenshots/accounts.png" alt="Several accounts for one provider"><br><b>👥 Multiple accounts</b>: switch accounts on limits, or take turns every prompt</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/local-model.png" alt="Unlimited local model picked for your PC"><br><b>♾️ Never run out</b>: the best uncensored local model for your PC, set up in one click</td>
+    <td><img src="docs/screenshots/plugins.png" alt="Plugins directory"><br><b>🧩 Plugins</b>: Claude's connectors, skills and plugins, for every model</td>
+  </tr>
+</table>
+
+<p align="center"><a href="CHANGELOG.md"><b>See everything that changed →</b></a></p>
 
 ---
 
@@ -75,6 +109,11 @@ them all behind one fast, native, good-looking app:
   you pick in an embedded terminal, in your project folder.
 - 🔁 **Never stuck on a rate limit.** When a model hits a quota, runs out of credit or goes down, Sway switches to the
   next best model *on the spot* and picks up exactly where it stopped. It switches back when your model resets.
+  Several accounts per provider, and an unlimited local model as the last stop.
+- 📡 **See what it's doing.** The Live view maps the lead model, router decisions and tool activity in real
+  time, and an optional advisor model reviews the work before it's done.
+- 🕸️ **Understands your codebase.** A built-in knowledge graph (Graphify) of any project, explorable in the app
+  and available to the agent.
 - 🔌 **Connect anything in a minute.** A first-run screen to sign in with Claude, ChatGPT or Copilot subscriptions,
   paste keys for 14 popular providers, pick up local models from Ollama or LM Studio, or add any custom endpoint.
 - 🧩 **Claude's plugins, with any model.** A Claude-style directory of connectors (Notion, GitHub, Figma, Stripe…),
@@ -146,8 +185,33 @@ Settings → Providers or `/providers`):
 - **Custom providers**: any OpenAI-compatible, OpenAI Responses, Anthropic or Google endpoint, with your own base URL,
   key and model ids. Great for company proxies and self-hosted servers.
 
+- **Gateways**: **MagmaRouter**, **Outrun** and **UnleashedAPI** cards, plus **Add any gateway** for any
+  OpenAI-compatible service. One key loads the gateway's whole live model list into pi.
+- **Multiple accounts**: every provider has an **Accounts** button. Save several sign-ins or API keys, then choose
+  **Switch on limits** (stay on one, move on when it's out) or **Auto-cycle** (take turns every prompt).
+- **Never run out**: under Local models, Sway reads your GPU, video memory and RAM and recommends the best
+  uncensored (abliterated) model that fits, from a 2B up to Qwen 3.6 35B. One click installs Ollama, downloads
+  it and registers it as `sway-local`, the final stop in failover.
+
 Keys are written to pi's `auth.json` in your user folder and are only ever sent to that provider. Sway never shows a
 saved key again, just its last four characters.
+
+### 📡 Live view and Advisor
+- **Live view** (`/live`, or the header button) docks a terminal-style panel beside the chat:
+  - the **lead** model with its effort level,
+  - the **router fork layer**: how many times this turn Sway picked a model, failed over or switched account,
+  - **tool lanes** for search, grep, read, edit and shell, with counts, errors and status,
+  - the **advisor** column with its last advice, and a colour-coded **session log**.
+- **Advisor** (Routing → Failover → Advisor): choose a stronger model and when it steps in: *Review before done*
+  (after a turn that edited files) and/or *Step in on repeated errors* (the same tool error twice). It reviews
+  and advises; the lead applies the advice and verifies. One review per prompt keeps it cheap.
+
+### 🕸️ Knowledge graph
+Built on [Graphify](https://pypi.org/project/graphifyy/). Open it from the sidebar, `/graph` or Ctrl+Shift+G:
+- **Install** in one click, then **build or update** a graph of the current project (no LLM needed, no tokens).
+- Explore it as a force-directed map coloured by community, search nodes, open details and jump to the file.
+- **Ask / Path / Explain** the graph, and read its report (god nodes, surprising connections).
+- Optional **auto-update on every commit**. pi gets the Graphify skill and knows when a graph exists.
 
 ### 🧩 Plugins: connectors, skills & workflows
 One **Plugins** page, laid out like Claude's directory: search, **All / Connectors / Skills** tabs and an **Add** menu.
@@ -323,6 +387,11 @@ Remove everything with `uninstall.ps1`. Your pi sessions are never modified.
 | Add connectors, skills and Claude plugins | **Plugins** in the sidebar, or `/plugins` |
 | Give a model its own personality or rules | Routing → Models → **Instructions** |
 | Stop worrying about rate limits | nothing: auto failover is on by default |
+| Use several accounts for one provider | Providers → **Accounts** on that provider |
+| Get an unlimited local fallback | Providers → Local models → **Install Ollama and the model** |
+| Watch the agent work | `/live` or the Live button in the header |
+| Have a second model review the work | Routing → Failover → **Advisor** |
+| Map and query your codebase | **Knowledge graph** in the sidebar, or `/graph` |
 
 ---
 
@@ -353,6 +422,7 @@ cargo run    # debug build
 ## Credits
 
 - [pi coding agent](https://github.com/badlogic/pi-mono), the agent Sway was built around
+- [Graphify](https://pypi.org/project/graphifyy/) for the knowledge graph, [Ollama](https://ollama.com) for local models
 - [Tauri](https://tauri.app), [portable-pty](https://github.com/wez/wezterm/tree/main/pty), [xterm.js](https://xtermjs.org),
   [marked](https://marked.js.org), [DOMPurify](https://github.com/cure53/DOMPurify), [highlight.js](https://highlightjs.org)
 

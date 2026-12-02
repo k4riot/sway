@@ -1,0 +1,71 @@
+# Changelog
+
+All notable changes to Sway. The newest changes are at the top.
+
+## Unreleased
+
+### ✨ Highlights
+- **Live view** (`/live` or the header button). A terminal-style map of what the agent is doing right now:
+  the lead model, Sway's router decisions (model picks, failovers, account switches), live tool lanes for
+  search, grep, read, edit and shell with counts and errors, the advisor column, a colour-coded session log
+  and a status line. Built from real events, updated as they happen.
+- **Advisor**. Pick a stronger model in Routing → Failover → Advisor. It reviews the work before the lead
+  calls it done, and steps in when the same error happens twice. It never writes code: the lead applies the
+  advice. One review per prompt, so it stays cheap.
+- **Knowledge graph** (Graphify built in). Install in one click, build or update a graph of any project
+  without an LLM, then explore communities, open node details, read the report and ask questions, find paths
+  or explain nodes. Optional auto-update on every commit. `/graph` or Ctrl+Shift+G. pi gets the Graphify skill
+  and a hint whenever a graph exists.
+- **Multiple accounts per provider**. Save several sign-ins and API keys for the same provider. When one
+  hits a rate limit, a daily quota, a spend cap or a rejected key, Sway switches to the next account on the
+  *same model* without restarting pi. Or turn on **Auto-cycle** to take turns every prompt.
+- **Unlimited local fallback**. Sway detects your GPU, video memory and RAM, recommends the best uncensored
+  (abliterated) model that fits, and sets it up in one click (installs Ollama if needed). It becomes the
+  very last stop in failover, so you never run out.
+- **Plugins directory**. One Claude-style page for connectors, skills and plugins: search, tabs, 20 official
+  connectors, Anthropic's official plugin marketplace read live, install from any GitHub repo, and import
+  everything from your local Claude Code and Claude Desktop.
+
+### Added
+- **Gateways**: connect MagmaRouter, Outrun or UnleashedAPI with one key; Sway loads the live model catalogue
+  and registers every model in pi, with a refresh button.
+- **Add any gateway**: any OpenAI-compatible service by name, base URL and key. Saved as its own card.
+- **Account manager** in Providers: use, rename or remove accounts, add another API key, or sign in with
+  another account.
+- **Per-model instructions**: in Routing → Models, give any model its own rules, role or personality. Only
+  that model sees them, and they follow it through failover.
+- Import Claude Code plugins (skills, commands, MCP servers), personal skills and MCP servers from Claude
+  Desktop / Claude Code; install pi packages.
+- Routing → Failover: *Switch accounts first*, *Use my other models when all of these are out* and a
+  *Clear benched* button.
+- Release workflow: GitHub Actions builds the Windows installer for every published release.
+- CI: compile, check the UI and run the Rust tests on every push.
+- Sway installs and updates its pi extensions on launch; **Install pi for me** button when pi is missing.
+- Chat right-click menu: **Rename, Share as HTML, Fork, Delete** (replaces the browser's menu).
+
+### Changed
+- Local model picks are sized to fit video memory: on 6–8 GB GPUs Sway picks a 4B Claude-Opus distill or
+  a 9B coder rather than a model that would spill into RAM.
+- Failover overflows to your other connected models (free and subscription ones first) when the whole
+  route list is out, then to the local model.
+
+### Fixed
+- Failover no longer loops on daily quotas: models benched until their reset are never re-picked, pi's
+  pointless retries on quota and credit errors are skipped, and a clear notice is shown when everything is
+  out instead of sending anyway.
+- "Needs more available credit" (402) errors bench the model for hours and fail over straight away.
+- ChatGPT sign-ins stored as `openai` are recognised in Connect.
+
+## 0.1.0 · 2026-12-02
+
+First release.
+
+- A desktop GUI for the pi coding agent: streaming chat, tool cards with live output and diffs, rich output,
+  progress panel, attachments and every slash command.
+- Terminal mode: every coding CLI on your PC (Codex, Claude Code, OpenCode, Gemini CLI and more) in an
+  embedded terminal.
+- Connect providers: subscriptions, API keys for 14 providers, local models and custom endpoints.
+- Smart routing and automatic failover with quota-reset awareness.
+- PIN-locked Private mode with separate chats, memory and models.
+- Pi Brain: self-improving memory in an Obsidian vault.
+- One-prompt install.
