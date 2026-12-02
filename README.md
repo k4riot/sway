@@ -77,8 +77,8 @@ them all behind one fast, native, good-looking app:
   next best model *on the spot* and picks up exactly where it stopped. It switches back when your model resets.
 - 🔌 **Connect anything in a minute.** A first-run screen to sign in with Claude, ChatGPT or Copilot subscriptions,
   paste keys for 14 popular providers, pick up local models from Ollama or LM Studio, or add any custom endpoint.
-- 🧩 **Your Claude plugins, skills and connections, everywhere.** Import Claude Code skills, plugins (with their
-  slash commands and MCP servers) and the MCP servers from Claude Desktop, then use them with *any* model.
+- 🧩 **Claude's plugins, with any model.** A Claude-style directory of connectors (Notion, GitHub, Figma, Stripe…),
+  Anthropic's official plugins and your own Claude skills and MCP servers, installed in one click for *every* model.
 - 🔒 **Private mode.** One click turns the app red behind a PIN: separate chats, separate memory, separate models.
   Nothing private ever leaks into normal mode.
 - 🪄 **It learns from its mistakes.** Pi Brain stores lessons in an Obsidian vault and feeds the relevant ones back
@@ -99,8 +99,8 @@ them all behind one fast, native, good-looking app:
     <td><img src="docs/screenshots/connect-local.png" alt="Local models and custom providers"><br><b>Local and custom models</b>: Ollama, LM Studio, any endpoint</td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/plugins.png" alt="Plugins and skills imported from Claude"><br><b>Plugins & skills</b>: bring over Claude Code plugins and skills</td>
-    <td><img src="docs/screenshots/connections.png" alt="MCP connections"><br><b>Connections</b>: MCP servers from Claude, popular ones, or your own</td>
+    <td><img src="docs/screenshots/plugins.png" alt="Plugins directory: connectors"><br><b>Plugins</b>: a Claude-style directory of connectors (Notion, GitHub, Figma, Stripe…)</td>
+    <td><img src="docs/screenshots/connections.png" alt="Plugins directory: skills"><br><b>Skills & workflows</b>: Anthropic's official plugins, your Claude ones, or any GitHub repo</td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/failover.png" alt="Automatic failover when a free quota runs out"><br><b>Auto failover</b>: quota hit, switched, kept going</td>
@@ -149,14 +149,20 @@ Settings → Providers or `/providers`):
 Keys are written to pi's `auth.json` in your user folder and are only ever sent to that provider. Sway never shows a
 saved key again, just its last four characters.
 
-### 🧩 Plugins, skills & connections
-Two buttons at the bottom of the sidebar bring Claude's ecosystem into Sway, so it works with every model you use:
+### 🧩 Plugins: connectors, skills & workflows
+One **Plugins** page, laid out like Claude's directory: search, **All / Connectors / Skills** tabs and an **Add** menu.
+It brings Claude's ecosystem into Sway so it works with every model you use:
 
-- **Plugins & skills**: Sway finds your **Claude Code plugins** and **personal skills** on this PC. One click imports a
-  plugin's skills (as pi skills), its slash commands (as `/` prompt templates) and its MCP servers. You can also
-  install **pi packages** (`npm:…` / `git:…`) or browse [pi.dev/packages](https://pi.dev/packages).
-- **Connections** (MCP): import the servers you set up in **Claude Desktop** and **Claude Code**, add popular ones in
-  one click (Playwright, Context7, Filesystem, Memory, Sequential thinking, Fetch), or connect any server by command or URL.
+- **Connectors**: official hosted MCP servers in one click: Notion, GitHub, Linear, Figma, Canva, Stripe, Supabase,
+  Sentry, Vercel, Hugging Face, Intercom, Attio, Amplitude, Buildkite, Context7, DeepWiki and more, plus local ones
+  (Playwright, Filesystem, Memory). Sign-in opens in your browser the first time pi uses one.
+- **Popular workflows**: read live from Anthropic's official [claude-plugins-official](https://github.com/anthropics/claude-plugins-official)
+  marketplace, plus collections like [Superpowers](https://github.com/obra/superpowers). Installing adds the plugin's
+  skills (as pi skills), slash commands (as `/` prompt templates) and MCP servers.
+- **From your Claude**: the Claude Code plugins, personal skills and MCP servers already on your PC (Claude Desktop and
+  Claude Code), one at a time or **Add all**.
+- **Add** → a custom connector (URL or command), any skill or plugin from GitHub (`owner/repo`), or a **pi package**
+  (`npm:…` / `git:…`, browse [pi.dev/packages](https://pi.dev/packages)).
 
 Everything lands in pi's own folders (`skills/`, `prompts/`, `mcp.json`), so it works in the GUI and in Terminal
 mode, and private mode keeps its own set.
@@ -314,7 +320,7 @@ Remove everything with `uninstall.ps1`. Your pi sessions are never modified.
 | Move a terminal pi session into the GUI | type `/gui` in terminal pi |
 | Go private | **Private mode** (bottom left) → PIN |
 | Add or change API keys | Settings → **Providers**, or type `/providers` |
-| Use your Claude plugins, skills and MCP servers | **Plugins & skills** / **Connections** in the sidebar |
+| Add connectors, skills and Claude plugins | **Plugins** in the sidebar, or `/plugins` |
 | Give a model its own personality or rules | Routing → Models → **Instructions** |
 | Stop worrying about rate limits | nothing: auto failover is on by default |
 
