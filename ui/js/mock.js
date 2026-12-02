@@ -238,6 +238,14 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
           claude: [{ name: 'sqlite', source: 'Claude Desktop', kind: 'stdio', summary: 'uvx mcp-server-sqlite --db-path test.db', installed: false, config: { command: 'uvx' } }, { name: 'linear', source: 'Claude Code', kind: 'http', summary: 'https://mcp.linear.app/mcp', installed: false, config: { url: 'https://mcp.linear.app/mcp' } }],
         };
         case 'mcp_add': case 'mcp_remove': case 'pi_install_package': return null;
+        case 'plugin_catalog': return [
+          { name: 'frontend-design', description: 'Frontend design skill for UI/UX implementation', category: 'development', author: 'Anthropic', repo: 'anthropics/claude-plugins-official', path: 'plugins/frontend-design' },
+          { name: 'code-review', description: 'Automated code review with specialised agents', category: 'productivity', author: 'Anthropic', repo: 'anthropics/claude-plugins-official', path: 'plugins/code-review' },
+          { name: 'security-guidance', description: 'Warns about risky patterns while you edit', category: 'security', author: 'Anthropic', repo: 'anthropics/claude-plugins-official', path: 'plugins/security-guidance' },
+          { name: 'unity', description: "Unity's official plugin, with curated skills for game development", category: 'development', author: 'Unity', repo: 'unity-technologies/unity-agent-plugin', path: '' },
+          { name: 'databricks', description: 'Databricks skills for the CLI, Apps, Lakebase and Model Serving', category: 'database', author: 'Databricks', repo: 'databricks/databricks-agent-skills', path: '' },
+        ];
+        case 'install_github_plugin': await new Promise((r) => setTimeout(r, 400)); return { skills: ['frontend-design'], prompts: [], mcpServers: [] };
         case 'list_tools': return [
           { id: 'pi', name: 'pi', maker: 'Earendil', path: 'C:\\Users\\dev\\.pi\\agent\\bin\\pi.cmd', privateIsolated: true, custom: false },
           { id: 'codex', name: 'Codex CLI', maker: 'OpenAI', path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', privateIsolated: true, custom: false },

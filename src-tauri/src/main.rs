@@ -280,6 +280,18 @@ async fn mcp_inventory() -> Result<Value, String> {
     Ok(serde_json::json!({ "servers": plugins::mcp_list(), "claude": plugins::claude_mcp() }))
 }
 
+/// Anthropic's official Claude plugin marketplace, read live from GitHub (cached).
+#[tauri::command]
+async fn plugin_catalog(force: Option<bool>) -> Result<Value, String> {
+    plugins::marketplace(force.unwrap_or(false))
+}
+
+/// Downloads a plugin, skill or skill collection from GitHub and adds it to pi.
+#[tauri::command]
+async fn install_github_plugin(repo: String, path: Option<String>) -> Result<plugins::ImportResult, String> {
+    plugins::install_github(&repo, path.as_deref().unwrap_or(""))
+}
+
 #[tauri::command]
 fn mcp_add(name: String, config: Value) -> Result<(), String> {
     plugins::mcp_add(&name, config)
@@ -738,6 +750,8 @@ fn main() {
             import_claude_plugin,
             remove_pi_skill,
             mcp_inventory,
+            plugin_catalog,
+            install_github_plugin,
             mcp_add,
             mcp_remove,
             pi_install_package,

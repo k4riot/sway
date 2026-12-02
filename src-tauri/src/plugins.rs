@@ -319,14 +319,22 @@ pub fn pi_prompts() -> Vec<String> {
 
 // ---------------------------------------------------------------------------------- imports
 
-/// Only folders under ~/.claude can be imported (no arbitrary paths from the UI).
+/// Only Claude's own folders and Sway's GitHub download cache can be imported (no arbitrary paths).
 fn under_claude(p: &Path) -> Result<PathBuf, String> {
-    let root = claude_dir().canonicalize().map_err(|_| "No ~/.claude folder on this PC".to_string())?;
     let canon = p.canonicalize().map_err(|e| e.to_string())?;
-    if !canon.starts_with(&root) {
-        return Err("Only Claude's own folders can be imported".into());
+    for root in [claude_dir(), cache_dir()] {
+        if let Ok(r) = root.canonicalize() {
+            if canon.starts_with(&r) {
+                return Ok(canon);
+            }
+        }
     }
-    Ok(canon)
+    Err("Only Claude's own folders can be imported".into())
+}
+
+/// Where downloaded catalogs and GitHub plugins are kept.
+pub fn cache_dir() -> PathBuf {
+    platform::app_config_dir().join("cache")
 }
 
 fn install_skill_dir(src: &Path) -> Result<String, String> {
@@ -357,7 +365,11 @@ pub struct ImportResult {
 }
 
 pub fn import_plugin(path: &str) -> Result<ImportResult, String> {
-    let dir = under_claude(Path::new(path))?;
+    import_plugin_dir(&under_claude(Path::new(path))?)
+}
+
+fn import_plugin_dir(dir: &Path) -> Result<ImportResult, String> {
+    let dir = dir.to_path_buf();
     let plugin = dir.file_name().map(|s| safe_name(&s.to_string_lossy())).unwrap_or_default();
     let mut res = ImportResult::default();
     for (_, _, p) in skills_in(&dir.join("skills")) {
@@ -530,6 +542,158 @@ pub fn mcp_remove(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------------- GitHub & catalog
+
+const MARKETPLACE_REPO: &str = "anthropics/claude-plugins-official";
+
+fn valid_repo(repo: &str) -> bool {
+    let mut parts = repo.split('/');
+    let ok = |s: Option<&str>| s.map(|s| !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && s != "." && s != "..").unwrap_or(false);
+    ok(parts.next()) && ok(parts.next()) && parts.next().is_none()
+}
+
+fn valid_subpath(sub: &str) -> bool {
+    sub.is_empty() || sub.split('/').all(|s| !s.is_empty() && s != "." && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)))
+}
+
+/// Downloads a URL to a file with Windows PowerShell (no extra dependencies, honours system proxies).
+fn download(url: &str, dest: &Path) -> Result<(), String> {
+    if let Some(dir) = dest.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let ps = format!(
+        "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri '{}' -OutFile '{}'",
+        url.replace('\'', "''"),
+        clean(dest).replace('\'', "''")
+    );
+    run_powershell(&ps).map_err(|e| format!("Download failed ({url}): {e}"))
+}
+
+fn run_powershell(script: &str) -> Result<(), String> {
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+    platform::hide_console(&mut cmd);
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(err.lines().find(|l| !l.trim().is_empty()).unwrap_or("PowerShell error").trim().to_string())
+    }
+}
+
+/// Anthropic's official Claude plugin marketplace (cached for 12 hours).
+pub fn marketplace(force: bool) -> Result<Value, String> {
+    let file = cache_dir().join("claude-plugins-official.json");
+    let fresh = fs::metadata(&file)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .map(|age| age.as_secs() < 12 * 3600)
+        .unwrap_or(false);
+    if force || !fresh {
+        let url = format!("https://raw.githubusercontent.com/{MARKETPLACE_REPO}/HEAD/.claude-plugin/marketplace.json");
+        let tmp = file.with_extension("json.download");
+        if download(&url, &tmp).is_ok() && read_json(&tmp).is_some() {
+            let _ = fs::rename(&tmp, &file);
+        } else if !file.exists() {
+            return Err("Couldn't load the plugin catalog. Check your internet connection.".into());
+        }
+    }
+    let v = read_json(&file).ok_or("The plugin catalog is damaged")?;
+    let list: Vec<Value> = v
+        .get("plugins")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| {
+                    let name = p.get("name")?.as_str()?.to_string();
+                    // source: "./plugins/x" inside the marketplace repo, or { source: "github", repo, path? } / { url }.
+                    let (repo, sub) = match p.get("source") {
+                        Some(Value::String(s)) => (MARKETPLACE_REPO.to_string(), s.trim_start_matches("./").trim_end_matches('/').to_string()),
+                        Some(Value::Object(o)) => {
+                            let repo = o.get("repo").and_then(Value::as_str).map(str::to_owned).or_else(|| {
+                                o.get("url").and_then(Value::as_str).and_then(|u| u.strip_prefix("https://github.com/")).map(|r| r.trim_end_matches(".git").trim_end_matches('/').to_string())
+                            })?;
+                            (repo, o.get("path").and_then(Value::as_str).unwrap_or("").trim_matches('/').to_string())
+                        }
+                        _ => return None,
+                    };
+                    if !valid_repo(&repo) || !valid_subpath(&sub) {
+                        return None;
+                    }
+                    let author = p.get("author").and_then(|a| a.get("name").and_then(Value::as_str).or(a.as_str())).unwrap_or("").to_string();
+                    Some(serde_json::json!({
+                        "name": name,
+                        "description": p.get("description").and_then(Value::as_str).unwrap_or(""),
+                        "category": p.get("category").and_then(Value::as_str).unwrap_or(""),
+                        "author": author,
+                        "homepage": p.get("homepage").and_then(Value::as_str).unwrap_or(""),
+                        "repo": repo,
+                        "path": sub,
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Value::Array(list))
+}
+
+/// Downloads a GitHub repo (default branch) and imports a plugin, a skill, or every skill in it.
+pub fn install_github(repo: &str, sub: &str) -> Result<ImportResult, String> {
+    let repo = repo.trim().trim_start_matches("https://github.com/").trim_end_matches(".git").trim_matches('/').to_string();
+    let sub = sub.trim().trim_matches('/').to_string();
+    if !valid_repo(&repo) || !valid_subpath(&sub) {
+        return Err("Use a GitHub repository like owner/repo".into());
+    }
+    let key = repo.replace('/', "--");
+    let root = cache_dir().join("github").join(&key);
+    let zip = cache_dir().join("github").join(format!("{key}.zip"));
+    if root.exists() {
+        let _ = fs::remove_dir_all(&root);
+    }
+    download(&format!("https://github.com/{repo}/archive/HEAD.zip"), &zip)?;
+    run_powershell(&format!(
+        "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+        clean(&zip).replace('\'', "''"),
+        clean(&root).replace('\'', "''")
+    ))
+    .map_err(|e| format!("Couldn't unpack {repo}: {e}"))?;
+    let _ = fs::remove_file(&zip);
+    // The archive holds one top folder (repo-<sha>).
+    let top = fs::read_dir(&root)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.is_dir())
+        .ok_or("The download was empty")?;
+    let target = if sub.is_empty() { top.clone() } else { top.join(&sub) };
+    if !target.is_dir() {
+        return Err(format!("{repo} has no folder {sub}"));
+    }
+    if target.join(".claude-plugin").join("plugin.json").is_file() || target.join("skills").is_dir() || target.join("commands").is_dir() || target.join(".mcp.json").is_file() {
+        let r = import_plugin_dir(&target)?;
+        if r.skills.is_empty() && r.prompts.is_empty() && r.mcp_servers.is_empty() {
+            return Err("Nothing in that plugin works outside Claude (it only has hooks or agents).".into());
+        }
+        return Ok(r);
+    }
+    if target.join("SKILL.md").is_file() {
+        return Ok(ImportResult { skills: vec![install_skill_dir(&target)?], ..Default::default() });
+    }
+    // A collection: every folder with a SKILL.md, two levels deep.
+    let mut res = ImportResult::default();
+    for (_, _, p) in skills_in(&target) {
+        if let Ok(n) = install_skill_dir(&p) {
+            res.skills.push(n);
+        }
+    }
+    if res.skills.is_empty() {
+        return Err(format!("No skills or plugin found in {repo}{}", if sub.is_empty() { String::new() } else { format!("/{sub}") }));
+    }
+    Ok(res)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -542,5 +706,10 @@ mod tests {
         assert_eq!(d.as_deref(), Some("Work with PDFs"));
         assert_eq!(front_matter("# no front matter"), (None, None));
         assert_eq!(safe_name("My Skill!"), "My-Skill");
+        assert!(valid_repo("anthropics/claude-plugins-official"));
+        assert!(!valid_repo("a/b/c"));
+        assert!(!valid_repo("../x"));
+        assert!(valid_subpath("plugins/frontend-design"));
+        assert!(!valid_subpath("../etc"));
     }
 }

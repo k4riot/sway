@@ -49,6 +49,8 @@ pub struct Settings {
     pub setup_done: bool,
     /// Per-model instructions ("provider/modelId" -> text), added to the system prompt for that model.
     pub model_instructions: std::collections::BTreeMap<String, String>,
+    /// Plugins installed from the Plugins directory (name -> what was added), for "Installed" badges.
+    pub installed_plugins: serde_json::Value,
 }
 
 impl Default for Settings {
@@ -79,6 +81,7 @@ impl Default for Settings {
             custom_tools: Vec::new(),
             setup_done: false,
             model_instructions: Default::default(),
+            installed_plugins: serde_json::Value::Object(Default::default()),
         }
     }
 }

@@ -16,7 +16,7 @@ import { openRouting, routingSummary } from './routing.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView } from './connect.js';
-import { PluginsView, ConnectionsView } from './plugins.js';
+import { PluginsView } from './plugins.js';
 import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal } from './router.js';
 
 class App {
@@ -63,7 +63,6 @@ class App {
     this.launcher = new TerminalLauncher(this);
     this.connect = new ConnectView(this);
     this.pluginsView = new PluginsView(this);
-    this.connectionsView = new ConnectionsView(this);
     this.applySettings(this.settings);
     this.renderRoutingButton();
     this.#bindChrome();
@@ -943,7 +942,6 @@ class App {
     on('btn-brain', () => this.brain.show());
     on('btn-private', () => this.private.toggle());
     on('btn-plugins', () => (this.pluginsView.open ? this.pluginsView.close() : this.pluginsView.show()));
-    on('btn-connections', () => (this.connectionsView.open ? this.connectionsView.close() : this.connectionsView.show()));
     // No browser menu (Back / Refresh / Save as / Print): Sway shows its own menus. Text boxes and
     // selected text keep the native one so copy and paste still work.
     document.addEventListener('contextmenu', (e) => {
