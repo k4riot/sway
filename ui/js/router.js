@@ -225,7 +225,7 @@ export function errorKind(message) {
 export function retryAfterMs(message) {
   const text = String(message || '');
   // Out of credit / payment required: won't clear until someone tops up, so bench for hours.
-  if (/\b402\b|payment required|insufficient[_ ](balance|quota|credit|funds)|top ?up|add credit|prepaid balance/i.test(text)) return 6 * 3600e3;
+  if (/\b402\b|payment required|insufficient[_ ](balance|quota|credit|funds)|top ?up|add credit|prepaid balance|credits? (?:are |is )?required|credits_required|buy (?:usage )?credits|included[_ ]allowance/i.test(text)) return 6 * 3600e3;
   // An absolute reset time in UTC: wait until it next comes round.
   const utc = /(\d{1,2}):(\d{2})\s*(?:UTC|GMT|Z)\b/i.exec(text);
   if (utc && /refill|reset|renew|available|again|until|at/i.test(text)) {
