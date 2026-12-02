@@ -210,8 +210,11 @@ if (-not $o) {{ $o = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" }}
 if (-not (Test-Path $o)) {{ throw 'Ollama is not installed' }}
 $mf = Join-Path $env:TEMP 'sway-local.Modelfile'
 Set-Content -Path $mf -Value "FROM {model}`nPARAMETER num_ctx {ctx}" -Encoding ascii
-& $o create sway-local -f $mf 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) {{ throw 'ollama create failed' }}
+# ollama prints progress on stderr, which PowerShell 5.1 would treat as an error under 'Stop'.
+$ErrorActionPreference = 'Continue'
+$out = & $o create sway-local -f $mf 2>&1
+if ($LASTEXITCODE -ne 0) {{ throw ("ollama create failed: " + ($out | Select-Object -Last 1)) }}
+exit 0
 "#
     );
     crate::plugins::run_powershell(&script)
