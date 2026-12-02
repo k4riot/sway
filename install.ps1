@@ -101,8 +101,15 @@ if (-not (Test-Path $exe)) { throw "Build output not found: $exe (run without -S
 
 # --------------------------------------------------------------------------- 3. install the app
 Step "Installing to $dest"
-$running = Get-Process pi-app -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -ieq $destExe) }
-if ($running) { throw 'Sway is running. Close it, then run install.ps1 again.' }
+# A running Sway locks pi-app.exe: give it a few seconds to finish closing, then close it.
+$running = Get-Process pi-app -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or ($_.Path -ieq $destExe) }
+if ($running) {
+  Info 'Sway is running; closing it to install the new version'
+  $running | ForEach-Object { try { [void]$_.CloseMainWindow() } catch {} }
+  $running | Wait-Process -Timeout 8 -ErrorAction SilentlyContinue
+  Get-Process pi-app -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or ($_.Path -ieq $destExe) } | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 800
+}
 New-Item -ItemType Directory -Force -Path $dest, $shimDir | Out-Null
 Copy-Item $exe $destExe -Force
 WriteUtf8NoBom (Join-Path $dest 'real-pi.txt') $realPi
