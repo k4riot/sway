@@ -4,6 +4,7 @@
 
 import { invoke } from './bridge.js';
 import { h, ICONS, toast, confirmDialog, inputDialog, modal, contextMenu } from './ui.js';
+import { GRAPH_ICON } from './graphify.js';
 
 export const PUZZLE_ICON = '<svg viewBox="0 0 24 24"><path d="M10 3.5a2 2 0 0 1 4 0V5h3a1 1 0 0 1 1 1v3h-1.5a2 2 0 0 0 0 4H18v3a1 1 0 0 1-1 1h-3v-1.5a2 2 0 0 0-4 0V17H7a1 1 0 0 1-1-1v-3h1.5a2 2 0 0 0 0-4H6V6a1 1 0 0 1 1-1h3z"/></svg>';
 const VERIFIED = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>';
@@ -65,6 +66,7 @@ export class PluginsView {
     if (filter) this.filter = filter;
     if (this.open) { this.render(); return; }
     this.app.brain?.close();
+    this.app.graph?.close();
     this.app.launcher?.close();
     if (this.app.connect?.open) this.app.connect.finish();
     const search = h('input', { type: 'search', placeholder: 'Search', spellcheck: 'false' });
@@ -98,7 +100,8 @@ export class PluginsView {
   }
 
   async refresh() {
-    const [inv, mcp] = await Promise.all([invoke('plugins_inventory').catch(() => ({})), invoke('mcp_inventory').catch(() => ({}))]);
+    const [inv, mcp, gfy] = await Promise.all([invoke('plugins_inventory').catch(() => ({})), invoke('mcp_inventory').catch(() => ({})), invoke('graphify_status', { cwd: this.app.state.cwd || '' }).catch(() => null)]);
+    this.graphify = gfy;
     this.inv = inv || {};
     this.mcp = mcp || {};
     this.render();
@@ -157,6 +160,16 @@ export class PluginsView {
     // Popular workflows (Anthropic's official marketplace + popular collections)
     if (showSkills) {
       const rows = [];
+      if (this.matches('graphify knowledge graph codebase map', 'Graphify')) {
+        const g = this.graphify;
+        rows.push(this.row({
+          icon: null, letter: 'G', name: 'Graphify', verified: false, installed: !!g?.installed,
+          desc: 'Knowledge graph of your codebase: pi queries it instead of grepping files',
+          meta: ['Skill & tool', 'Built into Sway'],
+          action: [g?.installed ? 'Open' : 'Install', () => { if (!g?.installed) invoke('graphify_install').then(() => toast('Installing Graphify in a console window.', 'info')).catch((e) => toast(String(e), 'error')); this.close().then(() => this.app.graph.show()); }],
+          graph: true,
+        }));
+      }
       for (const p of [...(this.catalog || []), ...EXTRA_SKILLS]) {
         if (!this.matches(p.name, p.description, p.category, p.repo)) continue;
         const done = !!installed[p.name];
@@ -194,9 +207,9 @@ export class PluginsView {
       h('div.pd-grid', shown));
   }
 
-  row({ img, icon, letter, name, verified, desc, meta = [], action, installed }) {
+  row({ img, icon, letter, name, verified, desc, meta = [], action, installed, graph }) {
     const src = img || icon;
-    const pic = this.letterIcon(letter || name);
+    const pic = graph ? h('div.pd-icon.letter.gx-tile', { html: GRAPH_ICON }) : this.letterIcon(letter || name);
     if (src) {
       const img = h('img', { src, alt: '', loading: 'lazy', on: { load: () => pic.classList.add('has-img'), error: () => img.remove() } });
       pic.append(img);

@@ -238,6 +238,26 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
           claude: [{ name: 'sqlite', source: 'Claude Desktop', kind: 'stdio', summary: 'uvx mcp-server-sqlite --db-path test.db', installed: false, config: { command: 'uvx' } }, { name: 'linear', source: 'Claude Code', kind: 'http', summary: 'https://mcp.linear.app/mcp', installed: false, config: { url: 'https://mcp.linear.app/mcp' } }],
         };
         case 'mcp_add': case 'mcp_remove': case 'pi_install_package': return null;
+        case 'graphify_status': {
+          const mode = localStorage.getItem('mock.graphify') || 'built';
+          const built = mode === 'built';
+          return { installed: mode !== 'none', exe: 'C:\\Users\\you\\.local\\bin\\graphify.exe', version: '0.9.124', skill: mode !== 'none', guard: mode !== 'none', hook: false,
+            graph: { exists: built, nodes: built ? 144 : 0, links: built ? 330 : 0, communities: built ? 6 : 0, builtMs: Date.now() - 4 * 60000, report: built, html: built, dir: 'C:\\Users\\you\\Projects\\runtime\\graphify-out' } };
+        }
+        case 'graphify_install': return null;
+        case 'graphify_build': await new Promise((r) => setTimeout(r, 900)); localStorage.setItem('mock.graphify', 'built'); return 'Code graph updated. 144 nodes, 330 edges, 6 communities.';
+        case 'graphify_graph': {
+          const g = await (await fetch('/__graph.json')).json();
+          const id = (x) => (typeof x === 'string' ? x : JSON.stringify(x));
+          return { nodes: g.nodes.map((n) => ({ id: id(n.id), label: n.label || '', type: n.file_type || '', file: n.source_file || '', loc: n.source_location || '', community: n.community ?? null })),
+            links: (g.links || g.edges).map((l) => ({ s: id(l.source), t: id(l.target), r: l.relation || '', c: l.confidence || '' })) };
+        }
+        case 'graphify_report': return (await fetch('/__report.md')).text();
+        case 'graphify_ask': await new Promise((r) => setTimeout(r, 500)); return args.kind === 'path'
+          ? `Shortest path (3 hops):\n  ${args.args[0]} --uses--> BaseClient --contains--> Response --references--> ${args.args[1]}`
+          : args.kind === 'explain' ? `${args.args[0]} (code, client.py:L612)\nCommunity: Client & transports\n26 connections: inherits BaseClient; uses Request, Response, Timeout, HTTPTransport…` 
+          : `Top matches for "${args.args[0]}":\n  Client  (client.py:L612)  26 edges\n  AsyncClient  (client.py:L1328)  25 edges\n  BaseClient  (client.py:L80)  18 edges\n\nClient --uses--> Timeout, Headers, Cookies\nClient --calls--> HTTPTransport.handle_request`;
+        case 'graphify_hook': return null;
         case 'plugin_catalog': return [
           { name: 'frontend-design', description: 'Frontend design skill for UI/UX implementation', category: 'development', author: 'Anthropic', repo: 'anthropics/claude-plugins-official', path: 'plugins/frontend-design' },
           { name: 'code-review', description: 'Automated code review with specialised agents', category: 'productivity', author: 'Anthropic', repo: 'anthropics/claude-plugins-official', path: 'plugins/code-review' },

@@ -96,6 +96,7 @@ export async function openRouting(app, opts = {}) {
       toggleRow('Errors or goes down', "Outages, timeouts, overloaded, bad responses (after pi's own retries)", cfg.onErrors, (v) => { cfg.onErrors = v; }),
       toggleRow('Refuses the task', 'That one task goes to another model; the next task goes back to yours', cfg.onRefusals, (v) => { cfg.onRefusals = v; }),
       toggleRow('Switch back to my model', 'Return to your selected model as soon as it works again', cfg.switchBack, (v) => { cfg.switchBack = v; }),
+      toggleRow('Use my other models when all of these are out', 'If every backup is out of quota or credit, keep going on another connected model instead of stopping (free and subscription first)', cfg.overflow, (v) => { cfg.overflow = v; }),
       h('div.settings-sec', 'Model order'),
       h('div.field', { style: { margin: '6px 0 10px' } },
         seg([['best', 'Auto (best suited)'], ['list', 'Manual (my order)']], cfg.order, (v) => { cfg.order = v; order.set(cfg.models, { manual: v === 'list' }); }),
@@ -103,7 +104,9 @@ export async function openRouting(app, opts = {}) {
       h('div.route-grid',
         h('div', h('div.label.col-label', 'Backup models (your providers)'), list.el),
         h('div', h('div.label.col-label', 'Order in use'), order.el)));
+    const benched = [...app.router.cooldown.keys()].filter((k) => app.router.cooldownLeft(k));
     foot.replaceChildren(h('div.help', 'Auto routes use their own models but follow these triggers.'), h('span.spacer'),
+      benched.length ? h('button.btn', { title: 'Models skipped because they hit a limit. Clear them if you topped up or the quota reset early.', on: { click: () => { for (const k of benched) app.router.clearCooldown(k); toast(`${benched.length} benched model${benched.length === 1 ? '' : 's'} cleared.`, 'success'); render(); } } }, `Clear ${benched.length} benched`) : null,
       h('button.btn', { on: { click: close } }, 'Close'),
       h('button.btn.primary', { on: { click: async () => { await app.updateSettings({ failover: cfg }); app.renderModelChip(); app.renderRoutingButton(); toast(cfg.enabled ? `Auto failover on · ${cfg.models.length ? cfg.models.length + ' backups' : 'automatic backups'}` : 'Auto failover off', 'success', { timeout: 2000 }); close(); } } }, 'Save failover'));
   }

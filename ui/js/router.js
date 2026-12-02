@@ -104,7 +104,10 @@ export class Router {
     const all = this.members(route, allModels);
     if (!all.length) return null;
     let pool = all.filter((m) => !this.coolingDown(keyOf(m)));
-    if (!pool.length) pool = all; // everything is cooling down: try anyway
+    // Everything is benched: only retry a model that is about to come back (a short rate limit),
+    // never one whose daily quota or credit is gone; that just burns requests on certain errors.
+    if (!pool.length) pool = all.filter((m) => this.cooldownLeft(keyOf(m)) < 3 * 60e3);
+    if (!pool.length) return null;
     const reasons = [];
 
     if (ctx.images?.length) {
@@ -158,7 +161,18 @@ export class Router {
     const ok = (m) => !tried.has(keyOf(m));
     // Benched models (quota gone, out of credit, just failed) are skipped. Only a refusal may retry a
     // benched model, since refusals are about the request, not the model's availability.
-    return order.find((m) => ok(m) && !this.coolingDown(keyOf(m))) || (opts.kind === 'refusal' ? order.find(ok) : null) || null;
+    const inChain = order.find((m) => ok(m) && !this.coolingDown(keyOf(m))) || (opts.kind === 'refusal' ? order.find(ok) : null);
+    if (inChain) return inChain;
+    // The whole chain is out: move on to the user's other connected models (best suited first).
+    return this.overflow(opts.extra, tried, opts.ctx, all);
+  }
+
+  /** First usable model outside the chain: not tried, not benched. */
+  overflow(extra, tried = new Set(), _ctx = {}, exclude = []) {
+    if (!extra?.length) return null;
+    const skip = new Set(exclude.map(keyOf));
+    const pool = extra.filter((m) => !skip.has(keyOf(m)) && !tried.has(keyOf(m)) && !this.coolingDown(keyOf(m)));
+    return pool[0] || null; // already in preference order
   }
 }
 

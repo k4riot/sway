@@ -17,7 +17,8 @@ import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView } from './connect.js';
 import { PluginsView } from './plugins.js';
-import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal } from './router.js';
+import { GraphView } from './graphify.js';
+import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest } from './router.js';
 
 class App {
   constructor() {
@@ -60,6 +61,7 @@ class App {
     this.sidebar = new Sidebar(this);
     this.progress = new ProgressPanel(this);
     this.brain = new BrainView(this);
+    this.graph = new GraphView(this);
     this.launcher = new TerminalLauncher(this);
     this.connect = new ConnectView(this);
     this.pluginsView = new PluginsView(this);
@@ -124,6 +126,7 @@ class App {
     renderCtx.cwd = info.cwd;
     this.launch.piPath = info.piPath;
     this.#renderCwd();
+    if (this.graph?.open) this.graph.refresh();
     if (info.note) toast(info.note, 'info');
     try {
       const st = await this.pi.send({ type: 'get_state' }, { timeout: 60_000 });
@@ -323,6 +326,7 @@ class App {
       onLimits: f.onLimits !== false,
       onRefusals: f.onRefusals !== false,
       switchBack: f.switchBack !== false,
+      overflow: f.overflow !== false,
       order: f.order === 'list' ? 'list' : 'best',
       models: Array.isArray(f.models) ? f.models : [],
     };
@@ -337,11 +341,30 @@ class App {
     if (!cfg.enabled || !this.homeKey) return null;
     const backups = cfg.models.length ? cfg.models : this.pickerModels().map(keyOf);
     const models = [this.homeKey, ...backups.filter((k) => k !== this.homeKey)];
-    if (models.length < 2) return null;
+    if (models.length < 2 && !cfg.overflow) return null; // with overflow, your other connected models are the backups
     return { id: '__failover', implicit: true, auto: !cfg.models.length, name: 'Auto failover', strategy: 'priority', main: this.homeKey, models };
   }
 
-  /** Picks the model for this prompt (route strategy, or switch back to your model) and switches pi to it. */
+  /**
+   * Where failover goes once the whole chain is out (quota, credit): your other connected models.
+   * Free and subscription ones first, then paid; best suited to the task within each group.
+   */
+  overflowModels(ctx = {}) {
+    const f = this.settings.failover && typeof this.settings.failover === 'object' ? this.settings.failover : {};
+    if (f.overflow === false) return [];
+    const all = this.modelsCache?.all || [];
+    const listed = all.filter(isListed);
+    const rest = this.settings.showAllModels || this.isPrivate ? all.filter((m) => !isListed(m)) : [];
+    return [...rankBest(listed, ctx), ...rankBest(rest, ctx)];
+  }
+
+  /** Human time until a benched model is back ("in ~4m", "at 7:00 PM"). */
+  #whenBack(ms) {
+    return ms > 90 * 60e3 ? `at ${new Date(Date.now() + ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `in ~${Math.max(1, Math.round(ms / 60000))}m`;
+  }
+
+  /** Picks the model for this prompt (route strategy, or switch back to your model) and switches pi to it.
+   *  Returns false when every model is out of quota, so the prompt isn't sent just to fail. */
   async #routeFor(message, images) {
     this.routeRun = null;
     this.routeErr = null;
@@ -363,7 +386,20 @@ class App {
     } else {
       pick = this.router.pick(route, models, ctx);
     }
-    if (!pick?.model) { if (!route.implicit) toast(`Route “${route.name}” has no available models.`, 'warning'); return; }
+    if (!pick?.model) {
+      // Every model in the chain is benched for a while: use another connected model, or say so once.
+      const members = this.router.members(route, models);
+      const alt = this.router.overflow(this.overflowModels(ctx), new Set(), ctx, members);
+      if (alt) {
+        pick = { model: alt, reason: `everything in ${route.implicit ? 'your list' : `“${route.name}”`} is out of quota` };
+      } else {
+        const soonest = Math.min(...members.map((m) => this.router.cooldownLeft(keyOf(m)) || Infinity));
+        const when = Number.isFinite(soonest) ? ` The first one is back ${this.#whenBack(soonest)}.` : '';
+        this.transcript.notice('err', `<b>No model available right now.</b> Every model ${route.implicit ? 'you use' : `in “${esc(route.name)}”`} is out of quota or credit, and no other connected model is free to take over.${when}`,
+          [{ label: 'Add a provider', run: () => this.connect.show() }, { label: 'Try anyway', run: () => { for (const m of members) this.router.clearCooldown(keyOf(m)); this.sendPrompt(message, images); } }]);
+        return false;
+      }
+    }
     const key = keyOf(pick.model);
     this.routeRun = { route, tried: new Set([key]), attempts: 0, ctx };
     if (key !== keyOf(this.state.model)) {
@@ -381,7 +417,8 @@ class App {
     const route = run && (run.route.implicit ? this.effectiveRoute() : this.activeRoute());
     if (!route) return false;
     const cur = keyOf(this.state.model);
-    return this.router.members(route, this.modelsCache?.all || []).some((m) => keyOf(m) !== cur && !run.tried.has(keyOf(m)) && !this.router.coolingDown(keyOf(m)));
+    const usable = (m) => keyOf(m) !== cur && !run.tried.has(keyOf(m)) && !this.router.coolingDown(keyOf(m));
+    return this.router.members(route, this.modelsCache?.all || []).some(usable) || this.overflowModels(run.ctx).some(usable);
   }
 
   /** After a failed or refused run: reroute to the next best model and continue (OmniRoute-style). */
@@ -399,11 +436,12 @@ class App {
     const failedName = this.state.model?.name || failed;
     const chainLen = this.router.members(route, models).length;
     const order = route.implicit ? cfg.order : route.strategy === 'smart' ? 'best' : 'list';
-    const next = run.attempts + 1 < chainLen + 1 ? this.router.next(route, models, failed, run.tried, { kind, errorText: detail, order, ctx: run.ctx }) : null;
+    const extra = this.overflowModels(run.ctx);
+    const next = run.attempts < chainLen + Math.min(extra.length, 4) ? this.router.next(route, models, failed, run.tried, { kind, errorText: detail, order, ctx: run.ctx, extra }) : null;
     if (!next) {
       const what = kind === 'refusal' ? 'declined' : 'failed';
       const soonest = Math.min(...this.router.members(route, models).map((m) => this.router.cooldownLeft(keyOf(m)) || Infinity));
-      const hint = Number.isFinite(soonest) ? ` The first one is available again ${soonest > 90 * 60e3 ? 'at ' + new Date(Date.now() + soonest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'in ~' + Math.max(1, Math.round(soonest / 60000)) + 'm'}.` : '';
+      const hint = Number.isFinite(soonest) ? ` The first one is available again ${this.#whenBack(soonest)}.` : '';
       this.transcript.notice('err', `<b>Stopped: every model in “${esc(route.name)}” ${what}</b> (${run.tried.size} tried).${hint} Last: ${esc(String(detail).slice(0, 300))}`, [{ label: 'Retry', run: () => this.retryLast() }]);
       return;
     }
@@ -418,7 +456,7 @@ class App {
     const mins = back ? Math.max(1, Math.round(back / 60000)) : 0;
     const when = back > 90 * 60e3 ? `at ${new Date(Date.now() + back).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `in ~${mins}m`;
     if (kind === 'refusal') this.transcript.routeNote(`${failedName} declined → trying ${nextName}`, `the next task goes back to ${failedName}`, 'warn');
-    else if (kind === 'limit') this.transcript.routeNote(`${failedName} hit a limit → switched to ${nextName}`, `back to ${failedName} ${when}`, 'warn');
+    else if (kind === 'limit') this.transcript.routeNote(`${failedName} hit a limit → switched to ${nextName}`, `back to ${failedName} ${when}${this.router.members(route, models).some((m) => keyOf(m) === keyOf(next)) ? '' : ' · your list is out, so using another connected model'}`, 'warn');
     else this.transcript.routeNote(`${failedName} failed → continuing with ${nextName}`, String(detail).slice(0, 140), 'warn');
     const message = kind === 'refusal'
       ? 'Another model declined this request. Please handle my original request above as fully as you appropriately can.'
@@ -552,7 +590,8 @@ class App {
         break;
       case 'auto_retry_start': {
         // A quota or rate limit won't clear in a few seconds: switch models now instead of retrying.
-        if (this.routeRun && !this.retryAborted && errorKind(ev.errorMessage) === 'limit' && this.failoverCfg().onLimits && this.#hasFallback()) {
+        // A daily quota or empty balance won't clear by retrying, with or without a fallback.
+        if (this.routeRun && !this.retryAborted && errorKind(ev.errorMessage) === 'limit' && this.failoverCfg().onLimits && (this.#hasFallback() || isAccountLimit(ev.errorMessage))) {
           this.retryAborted = true;
           this.routeErr = ev.errorMessage;
           this.pi.send({ type: 'abort_retry' }).catch(() => {});
@@ -674,7 +713,7 @@ class App {
       toast('pi is not running.', 'error', { actions: [{ label: 'Restart', run: () => this.restart({ cwd: this.state.cwd, session: this.state.sessionFile }) }] });
       throw new Error('not running');
     }
-    if (!this.state.isStreaming) await this.#routeFor(message, images);
+    if (!this.state.isStreaming && (await this.#routeFor(message, images)) === false && !String(message).startsWith('/')) return;
     const cmd = { type: 'prompt', message };
     if (images?.length) cmd.images = images;
     if (this.state.isStreaming) cmd.streamingBehavior = mode === 'followUp' ? 'followUp' : 'steer';
@@ -939,7 +978,9 @@ class App {
     on('cwd-chip', () => this.openFolder());
     on('btn-settings', () => openSettings(this));
     on('btn-terminal', () => (this.term ? this.term.term?.focus() : this.launcher.show()));
-    on('btn-brain', () => this.brain.show());
+    on('btn-brain', () => { this.graph.close(); this.brain.show(); });
+    on('btn-graph', () => this.graph.show());
+    on('btn-graph-sb', () => this.graph.show());
     on('btn-private', () => this.private.toggle());
     on('btn-plugins', () => (this.pluginsView.open ? this.pluginsView.close() : this.pluginsView.show()));
     // No browser menu (Back / Refresh / Save as / Print): Sway shows its own menus. Text boxes and
@@ -988,7 +1029,8 @@ class App {
       if (mod && !e.shiftKey && k === 't') return run(() => this.updateSettings({ showThinking: this.settings.showThinking === false }));
       if (mod && !e.shiftKey && k === 'o') return run(() => this.updateSettings({ expandTools: !this.settings.expandTools }));
       if (mod && !e.shiftKey && k === 'j') return run(() => this.progress.toggle());
-      if (mod && !e.shiftKey && k === 'g') return run(() => this.brain.show());
+      if (mod && !e.shiftKey && k === 'g') return run(() => { this.graph.close(); this.brain.show(); });
+      if (mod && e.shiftKey && k === 'g') return run(() => this.graph.show());
       if (mod && !e.shiftKey && k === 'b') return run(() => this.updateSettings({ sidebarOpen: this.settings.sidebarOpen === false }));
       if (mod && e.shiftKey && k === 'o') return run(() => this.openFolder());
       if (mod && e.shiftKey && k === 'l' && this.isPrivate) return run(() => this.private.lock());

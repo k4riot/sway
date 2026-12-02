@@ -52,6 +52,7 @@ export class ConnectView {
     if (this.open) return;
     this.firstRun = firstRun;
     this.app.brain?.close();
+    this.app.graph?.close();
     this.app.launcher?.close();
     this.subGrid = h('div.cx-grid.subs');
     this.keyGrid = h('div.cx-grid');

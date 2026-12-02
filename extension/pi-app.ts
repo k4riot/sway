@@ -94,6 +94,17 @@ export default function piApp(pi: any) {
 		} else {
 			delete sections["sway-model-instructions"];
 		}
+		// Graphify knowledge graph for this project (built from Sway's Knowledge graph view).
+		const cwd = ctx?.cwd || process.cwd();
+		if (cwd && existsSync(join(cwd, "graphify-out", "graph.json"))) {
+			sections["sway-graphify"] =
+				"This project has a Graphify knowledge graph in graphify-out/ (graph.json, GRAPH_REPORT.md). " +
+				"For architecture or \"where/how is X\" questions, use it before grepping raw files: read graphify-out/GRAPH_REPORT.md for the god nodes and communities, " +
+				"and run `graphify query \"<question>\"`, `graphify path \"<A>\" \"<B>\"` or `graphify explain \"<name>\"` in the project folder for focused answers. " +
+				"After you change code files, run `graphify update .` so the graph stays current.";
+		} else {
+			delete sections["sway-graphify"];
+		}
 	});
 
 	// ------------------------------------------------------------------ /gui

@@ -57,6 +57,7 @@ export class TerminalLauncher {
   async show() {
     if (this.open) { this.close(); return; }
     this.app.brain?.close();
+    this.app.graph?.close();
     this.grid = h('div.tl-grid', h('div.tl-loading', 'Looking for coding CLIs…'));
     const folder = this.app.state.cwd || '';
     this.el = h('section.term-launch', { tabindex: '-1' },

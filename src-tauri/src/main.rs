@@ -11,6 +11,7 @@ mod media;
 mod models_cfg;
 mod platform;
 mod plugins;
+mod graphify;
 mod private;
 mod providers;
 mod pty;
@@ -278,6 +279,43 @@ fn remove_pi_skill(name: String) -> Result<(), String> {
 #[tauri::command]
 async fn mcp_inventory() -> Result<Value, String> {
     Ok(serde_json::json!({ "servers": plugins::mcp_list(), "claude": plugins::claude_mcp() }))
+}
+
+// ------------------------------------------------------------------ graphify (knowledge graphs)
+
+#[tauri::command]
+async fn graphify_status(cwd: String) -> graphify::Status {
+    graphify::status(&cwd)
+}
+
+#[tauri::command]
+fn graphify_install() -> Result<(), String> {
+    graphify::install()
+}
+
+#[tauri::command]
+async fn graphify_build(cwd: String, force: Option<bool>) -> Result<String, String> {
+    graphify::build(&cwd, force.unwrap_or(false))
+}
+
+#[tauri::command]
+async fn graphify_graph(cwd: String) -> Result<Value, String> {
+    graphify::graph(&cwd)
+}
+
+#[tauri::command]
+async fn graphify_report(cwd: String) -> Result<String, String> {
+    graphify::report(&cwd)
+}
+
+#[tauri::command]
+async fn graphify_ask(cwd: String, kind: String, args: Vec<String>) -> Result<String, String> {
+    graphify::ask(&cwd, &kind, &args)
+}
+
+#[tauri::command]
+async fn graphify_hook(cwd: String, on: bool) -> Result<(), String> {
+    graphify::hook(&cwd, on)
 }
 
 /// Anthropic's official Claude plugin marketplace, read live from GitHub (cached).
@@ -720,6 +758,7 @@ fn quit_app(app: AppHandle, state: State<'_, AppState>) {
 }
 
 fn main() {
+    graphify::ensure_on_path();
     std::thread::spawn(setup::run);
     let settings = config::load();
     let launch = parse_args(&settings);
@@ -751,6 +790,13 @@ fn main() {
             remove_pi_skill,
             mcp_inventory,
             plugin_catalog,
+            graphify_status,
+            graphify_install,
+            graphify_build,
+            graphify_graph,
+            graphify_report,
+            graphify_ask,
+            graphify_hook,
             install_github_plugin,
             mcp_add,
             mcp_remove,
