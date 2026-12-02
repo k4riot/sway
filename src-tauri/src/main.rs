@@ -15,6 +15,7 @@ mod providers;
 mod pty;
 mod rpc;
 mod sessions;
+mod setup;
 mod terminal;
 mod tools;
 
@@ -242,6 +243,25 @@ async fn list_sessions() -> Result<Vec<sessions::SessionInfo>, String> {
 #[tauri::command]
 fn trash_session(path: String) -> Result<String, String> {
     sessions::trash(Path::new(&path))
+}
+
+/// Opens a console that installs the pi coding agent with npm (first-run helper).
+#[tauri::command]
+fn install_pi() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("cmd.exe")
+            .args(["/d", "/k", "echo Installing the pi coding agent... && npm install -g @earendil-works/pi-coding-agent && echo. && echo Done. Close this window and click Try again in Sway."])
+            .creation_flags(platform::CREATE_NEW_CONSOLE)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Couldn't open a console: {e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Run: npm install -g @earendil-works/pi-coding-agent".into())
+    }
 }
 
 /// Renames a session that isn't the open one (the open one is renamed through pi).
@@ -615,6 +635,7 @@ fn quit_app(app: AppHandle, state: State<'_, AppState>) {
 }
 
 fn main() {
+    std::thread::spawn(setup::run);
     let settings = config::load();
     let launch = parse_args(&settings);
     let state = AppState {
@@ -638,6 +659,7 @@ fn main() {
             list_sessions,
             trash_session,
             rename_session,
+            install_pi,
             private_status,
             private_setup,
             private_enter,

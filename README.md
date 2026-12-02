@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/k4riot/sway/releases/latest"><img src="https://img.shields.io/github/v/release/k4riot/sway?style=for-the-badge&label=download&color=4cc3ff" alt="Download the latest release"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0b0c10?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-0b0c10?style=for-the-badge&logo=rust&logoColor=white" alt="Rust + Tauri 2">
   <img src="https://img.shields.io/badge/license-MIT-0b0c10?style=for-the-badge" alt="MIT license">
@@ -15,6 +16,13 @@
 Sway gives the <a href="https://github.com/badlogic/pi-mono">pi coding agent</a> a polished desktop GUI, runs
 <b>Codex CLI, Claude Code, OpenCode, Gemini CLI</b> and more right inside the same window, keeps working when a model
 runs out of quota, and has a PIN-locked <b>Private mode</b> that keeps its chats and memory completely separate.
+</p>
+
+<p align="center">
+  <a href="https://github.com/k4riot/sway/releases/latest"><b>⬇️ Download Sway for Windows</b></a> &nbsp;·&nbsp;
+  <a href="#-install-in-one-prompt">Install with one prompt</a> &nbsp;·&nbsp;
+  <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
+  <a href="https://patreon.com/k4riot">Support on Patreon</a>
 </p>
 
 ---
@@ -237,13 +245,26 @@ MCP server you use in terminal pi works the same way here, with the same session
 
 ## Install
 
+### Option 1: the installer (easiest)
+
+1. Download **`Sway_x.y.z_x64-setup.exe`** from the [latest release](https://github.com/k4riot/sway/releases/latest) and run it.
+   It installs for your user only, so no admin rights are needed. Because the installer isn't code-signed yet,
+   Windows SmartScreen may warn you: click **More info → Run anyway**.
+2. Sway needs the free pi coding agent. If you don't have it, install [Node.js](https://nodejs.org) and run
+   `npm install -g @earendil-works/pi-coding-agent`, or just open Sway and click **Install pi for me**.
+3. Sway opens on **Connect providers**. Add your subscriptions, keys or local models and you're done.
+
+Sway installs and updates its pi extensions by itself on every launch, so `/gui` in terminal pi works straight away.
+
+### Option 2: build from source
+
 **Requirements**
 - Windows 10 or 11 (WebView2 is preinstalled)
 - [Rust](https://rustup.rs) with the MSVC toolchain
 - [Node.js](https://nodejs.org) and the pi coding agent: `npm i -g @earendil-works/pi-coding-agent`
 - *Optional:* any other coding CLIs you want in terminal mode, ffmpeg, Obsidian
 
-**Build and install (one double-click)**
+**Build and install (one double-click)** (this also adds the `pi app` shortcut command)
 ```powershell
 git clone https://github.com/k4riot/sway.git
 cd sway

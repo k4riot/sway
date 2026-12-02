@@ -1,0 +1,79 @@
+name: Release
+
+# Push a version tag (e.g. v0.1.0) to build the Windows installer and publish a GitHub Release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Vendor xterm.js (in-app terminal)
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP 'xterm'
+          npm install --prefix $tmp --no-audit --no-fund --loglevel=error @xterm/xterm@5 @xterm/addon-fit@0.10
+          $dest = 'ui/vendor/xterm'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item "$tmp/node_modules/@xterm/xterm/lib/xterm.js", "$tmp/node_modules/@xterm/xterm/css/xterm.css", "$tmp/node_modules/@xterm/addon-fit/lib/addon-fit.js" $dest -Force
+          Get-ChildItem $dest
+
+      - name: Install the Tauri CLI
+        run: npm install -g @tauri-apps/cli@^2
+
+      - name: Run tests
+        working-directory: src-tauri
+        run: cargo test --release
+
+      - name: Build installer and publish release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tauriScript: tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: "Sway ${{ github.ref_name }}"
+          releaseDraft: false
+          prerelease: false
+          releaseBody: |
+            ## Download
+
+            **Windows 10 / 11:** download **`Sway_*_x64-setup.exe`** below and run it. It installs for your user only (no admin needed).
+
+            Sway runs on the free [pi coding agent](https://github.com/badlogic/pi-mono). If you don't have it yet, install [Node.js](https://nodejs.org) and run:
+
+            ```
+            npm install -g @earendil-works/pi-coding-agent
+            ```
+
+            (Or just open Sway: if pi is missing it offers an **Install pi for me** button.)
+
+            On first launch Sway opens on **Connect providers**: sign in with Claude, ChatGPT or Copilot, paste API keys, or add local models.
+
+            > Windows may show a SmartScreen warning because the installer isn't code-signed yet: click **More info → Run anyway**.
+
+            ## What's inside
+            - A polished desktop GUI for pi, with every slash command
+            - Terminal mode: Codex CLI, Claude Code, OpenCode, Gemini CLI and more in one window
+            - Automatic failover when a model hits a quota or runs out of credit
+            - PIN-locked Private mode with separate chats, memory and models
+            - Pi Brain: self-improving memory in an Obsidian vault
+
+            💖 Sway is free. If it helps you, you can support it on [Patreon](https://patreon.com/k4riot) (totally optional).

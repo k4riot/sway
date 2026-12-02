@@ -169,10 +169,11 @@ class App {
       h('span', { html: ICONS.warning }),
       h('h2', notFound ? 'pi is not installed (or not on PATH)' : "pi couldn't start"),
       h('p', message),
-      notFound ? h('p', h('code', 'npm install -g @earendil-works/pi-coding-agent'), h('br'), 'then restart this app, or point Settings at your pi executable.') : null,
+      notFound ? h('p', 'Sway runs on the free, open-source pi coding agent. Install it with Node.js (', h('a', { href: 'https://nodejs.org' }, 'nodejs.org'), '):', h('br'), h('code', 'npm install -g @earendil-works/pi-coding-agent'), h('br'), 'then click Try again, or point Settings at your pi executable.') : null,
       tail ? h('pre', tail) : null,
       h('div.row',
         h('button.btn', { on: { click: () => openSettings(this) } }, 'Settings'),
+        notFound ? h('button.btn', { on: { click: () => invoke('install_pi').catch((e) => toast(String(e), 'error')) } }, 'Install pi for me') : null,
         h('button.btn.primary', { on: { click: () => this.start({ cwd: this.state.cwd || this.launch.cwd, session: this.state.sessionFile || this.launch.session }) } }, 'Try again')));
     this.transcript.clear();
     this.transcript.el.append(card);

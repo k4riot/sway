@@ -44,6 +44,21 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Sway: desktop home for the pi coding agent and other coding CLIs",
-    "longDescription": "Sway gives the pi coding agent a desktop GUI and runs your other coding CLIs (Codex, Claude Code, OpenCode, ...) in the same window."
+    "longDescription": "Sway gives the pi coding agent a desktop GUI and runs your other coding CLIs (Codex, Claude Code, OpenCode, ...) in the same window.",
+    "publisher": "k4riot",
+    "homepage": "https://github.com/k4riot/sway",
+    "copyright": "\u00a9 2026 k4riot. MIT License.",
+    "category": "DeveloperTool",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      }
+    }
   }
 }

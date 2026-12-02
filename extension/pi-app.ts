@@ -11,7 +11,7 @@
  * No package imports: tool parameters are plain JSON Schema, which pi validates directly.
  */
 import { spawn } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { extname, isAbsolute, join, resolve } from "node:path";
 
@@ -21,9 +21,20 @@ function findDesktopApp(): string | undefined {
 	const fromEnv = process.env.PI_APP_BIN;
 	if (fromEnv && existsSync(fromEnv)) return fromEnv;
 	const home = homedir();
+	// Sway records its own location on every launch (works for the installer and for install.ps1).
+	try {
+		const agentDir = process.env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent");
+		const recorded = readFileSync(join(agentDir, "sway-app.txt"), "utf8").trim();
+		if (recorded && existsSync(recorded)) return recorded;
+	} catch {
+		/* not recorded yet */
+	}
 	const candidates =
 		process.platform === "win32"
-			? [join(process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Programs", "pi-app", "pi-app.exe")]
+			? [
+					join(process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Programs", "pi-app", "pi-app.exe"),
+					join(process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Sway", "pi-app.exe"),
+				]
 			: process.platform === "darwin"
 				? ["/Applications/Pi.app/Contents/MacOS/pi-app", join(home, "Applications", "Pi.app", "Contents", "MacOS", "pi-app"), join(home, ".local", "bin", "pi-app")]
 				: [join(home, ".local", "bin", "pi-app"), "/usr/local/bin/pi-app", "/usr/bin/pi-app"];
@@ -63,7 +74,7 @@ export default function piApp(pi: any) {
 			}
 			const app = findDesktopApp();
 			if (!app) {
-				ctx.ui.notify("Sway not found. Run install.ps1 from the pi-app folder, or set PI_APP_BIN.", "error");
+				ctx.ui.notify("Sway not found. Install it from https://github.com/k4riot/sway/releases, or set PI_APP_BIN.", "error");
 				return;
 			}
 			const file: string | undefined = ctx.sessionManager?.getSessionFile?.();
