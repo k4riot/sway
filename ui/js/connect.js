@@ -46,7 +46,9 @@ export function recommendLocal(hw) {
   if (v >= 22) return { tag: 'huihui_ai/Qwen3.6-abliterated:35b', name: 'Qwen 3.6 35B-A3B Abliterated', size: '24 GB', ctx: 32768, why: 'The smartest uncensored model that fits: strong coding, tools and reasoning, and only 3B parameters active per token, so it stays fast.' };
   if (v >= 15) return { tag: 'huihui_ai/gemma-4-abliterated:26b-qat', name: 'Gemma 4 26B-A4B Abliterated (QAT)', size: '18 GB', ctx: 32768, why: 'Mixture-of-experts with 4B active per token: near-30B quality at small-model speed, quantization-aware so it loses little at 4-bit.' };
   if (v >= 10) return { tag: 'huihui_ai/gemma-4-abliterated:latest', name: 'Gemma 4 12B Abliterated', size: '9.6 GB', ctx: 32768, why: 'Fits fully in your video memory for full speed, with a 128K-capable context and image input.' };
-  if (v >= 6) return { tag: 'huihui_ai/qwen3.5-abliterated:9b', name: 'Qwen 3.5 9B Abliterated', size: '≈6 GB', ctx: 16384, why: 'The strongest uncensored model that runs entirely on your GPU, with tool calling for coding.' };
+  // 9B models are 6.4-6.6 GB, so they only run fully on the GPU from 8 GB of video memory up.
+  if (v >= 8) return { tag: 'huihui_ai/qwen3.5-abliterated:9b-OmniCoder', name: 'Qwen 3.5 9B OmniCoder Abliterated', size: '6.4 GB', ctx: 16384, why: 'A coding-tuned 9B that runs entirely on your GPU, with tool calling for agent work.' };
+  if (v >= 5) return { tag: 'huihui_ai/qwen3.5-abliterated:4b-Claude', name: 'Qwen 3.5 4B Claude-Opus Abliterated', size: '3.4 GB', ctx: 24576, why: 'Fits entirely in your video memory with room for a long context, so it is the fastest and lightest option, and its Claude Opus distillation makes it reason well above a plain 4B. (A 9B would not fit in your GPU and would run much slower.)' };
   if (ram >= 16) return { tag: 'huihui_ai/qwen3.5-abliterated:4b', name: 'Qwen 3.5 4B Abliterated', size: '≈3 GB', ctx: 16384, why: 'Runs on the processor without a big GPU and stays responsive.' };
   return { tag: 'huihui_ai/qwen3.5-abliterated:2b', name: 'Qwen 3.5 2B Abliterated', size: '≈2 GB', ctx: 8192, why: 'Small enough to run on this PC without slowing it down.' };
 }
