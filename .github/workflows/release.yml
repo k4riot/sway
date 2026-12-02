@@ -1,11 +1,10 @@
 name: Release
 
-# Publish a release (or push a version tag such as v0.1.0) to build the Windows installer and publish a GitHub Release.
+# Publish a release (Releases → Draft a new release, tag e.g. v0.1.0) to build the Windows installer and publish a GitHub Release.
 on:
-  push:
-    tags: ["v*"]
   release:
     types: [published]
+  workflow_dispatch:
 
 concurrency:
   group: release-${{ github.event.release.tag_name || github.ref_name }}
