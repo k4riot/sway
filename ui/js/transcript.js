@@ -1,0 +1,354 @@
+// Transcript: renders stored messages and live streaming events from pi.
+
+import { h, ICONS, copyText, lightbox, toast, fmtTokens, fmtCost } from './ui.js';
+import { renderMarkdown, ToolCard, stripAnsi, mediaEl } from './render.js';
+
+const STICK_PX = 80;
+
+export class Transcript {
+  constructor(el, app) {
+    this.el = el;
+    this.app = app;
+    this.tools = new Map();
+    this.live = null;
+    this.bash = new Map();
+    this.stick = true;
+    this.working = h('div.working', h('span.dots', h('span'), h('span'), h('span')), h('span.wlabel', 'Working…'));
+    this.jump = document.getElementById('jump-bottom');
+    el.addEventListener('scroll', () => {
+      this.stick = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_PX;
+      this.jump.hidden = this.stick;
+    });
+    this.jump.addEventListener('click', () => this.scrollToEnd(true));
+  }
+
+  scrollToEnd(force = false) {
+    if (!force && !this.stick) return;
+    requestAnimationFrame(() => { this.el.scrollTop = this.el.scrollHeight; });
+    this.stick = true;
+    this.jump.hidden = true;
+  }
+
+  clear() {
+    this.el.replaceChildren();
+    this.tools.clear();
+    this.bash.clear();
+    this.live = null;
+  }
+
+  add(node) {
+    if (this.working.isConnected) this.el.insertBefore(node, this.working);
+    else this.el.append(node);
+    this.el.querySelector('.empty-state')?.remove();
+    this.scrollToEnd();
+    return node;
+  }
+
+  showEmpty(cwd) {
+    const starters = [
+      ['Explain this project', 'Give me a tour of this codebase: structure, entry points and how to build it.'],
+      ['Find bugs', 'Look for likely bugs or risky code in this project and list the top issues.'],
+      ['Write tests', 'Add tests for the most important untested logic in this project.'],
+      ['Compare options', 'Make a comparison table of the build profiles/configs in this project.'],
+    ];
+    this.el.replaceChildren(h('div.empty-state',
+      h('div.big-pi', { html: ICONS.sway }),
+      h('h1', 'What should we build?'),
+      h('p', cwd ? `Working in ${cwd}` : 'Open a folder to get started'),
+      h('div.starters', starters.map(([t, p]) => h('button.starter', { on: { click: () => this.app.composer.setText(p, true) } }, h('b', t), p)))));
+  }
+
+  setWorking(on, label = 'Working…') {
+    if (!on) { this.working.remove(); return; }
+    this.working.querySelector('.wlabel').textContent = label;
+    if (!this.working.isConnected || this.working.nextSibling) this.el.append(this.working);
+    this.scrollToEnd();
+  }
+
+  // ---------------------------------------------------------- full render
+  renderAll(messages) {
+    this.clear();
+    if (!messages?.length) { this.showEmpty(this.app.state.cwd); return; }
+    const frag = document.createDocumentFragment();
+    const prev = this.add;
+    this.add = (n) => { frag.append(n); return n; };
+    for (const m of messages) this.addMessage(m);
+    this.add = prev;
+    this.el.append(frag);
+    this.scrollToEnd(true);
+  }
+
+  addMessage(m) {
+    switch (m?.role) {
+      case 'user': return this.addUser(m);
+      case 'assistant': { const b = this.#assistantShell(m); this.#finalizeAssistant(b, m); return b.el; }
+      case 'toolResult': return this.#attachResult(m);
+      case 'bashExecution': return this.#addBashMessage(m);
+      case 'custom': return m.display ? this.#addCustom(m) : null;
+      case 'compactionSummary': return this.#addSummary('Context compacted', m.summary, m.tokensBefore);
+      case 'branchSummary': return this.#addSummary('Branch summary', m.summary);
+      default: return null;
+    }
+  }
+
+  addUser(m) {
+    const { text, images } = splitContent(m.content);
+    const wrap = h('div.msg.msg-user');
+    if (images.length) {
+      wrap.append(h('div.user-media', images.map((im) => {
+        const src = `data:${im.mimeType};base64,${im.data}`;
+        return h('img', { src, on: { click: () => lightbox(src) } });
+      })));
+    }
+    if (text) {
+      const bubble = h('div.bubble', text);
+      wrap.append(bubble);
+      if (text.length > 1400) {
+        bubble.classList.add('clamped');
+        const more = h('button.bubble-more', { on: { click: () => { bubble.classList.toggle('clamped'); more.textContent = bubble.classList.contains('clamped') ? 'Show more' : 'Show less'; } } }, 'Show more');
+        wrap.append(more);
+      }
+    }
+    return this.add(wrap);
+  }
+
+  #assistantShell(m) {
+    const body = h('div.a-body');
+    const foot = h('div.a-foot');
+    const el = h('div.msg.msg-assistant',
+      h('div.a-head', h('span.avatar', 'π'), h('span.a-model', m?.model || this.app.state.model?.name || 'pi')),
+      body, foot);
+    this.add(el);
+    return { el, body, foot, blocks: [], msg: m };
+  }
+
+  // ---------------------------------------------------------- streaming
+  startAssistant(m) {
+    this.live = this.#assistantShell(m);
+    this.setWorking(true, 'Thinking…');
+  }
+
+  assistantEvent(ev) {
+    if (!this.live) this.startAssistant({ model: this.app.state.model?.id });
+    const b = this.live;
+    const i = ev.contentIndex ?? 0;
+    switch (ev.type) {
+      case 'text_start': this.#block(b, i, 'text'); break;
+      case 'text_delta': { const blk = this.#block(b, i, 'text'); blk.buf += ev.delta || ''; this.#schedule(blk); this.setWorking(false); break; }
+      case 'text_end': { const blk = this.#block(b, i, 'text'); blk.buf = ev.content ?? blk.buf; this.#flush(blk, true); break; }
+      case 'thinking_start': this.#block(b, i, 'thinking'); this.setWorking(false); break;
+      case 'thinking_delta': { const blk = this.#block(b, i, 'thinking'); blk.buf += ev.delta || ''; this.#schedule(blk); break; }
+      case 'thinking_end': { const blk = this.#block(b, i, 'thinking'); blk.buf = ev.content ?? blk.buf; this.#flush(blk, true); blk.el.classList.remove('live'); break; }
+      case 'toolcall_start': {
+        const blk = this.#block(b, i, 'toolCall', { id: ev.id, name: ev.toolName });
+        this.setWorking(false);
+        if (blk.card && ev.id) this.tools.set(ev.id, blk.card);
+        break;
+      }
+      case 'toolcall_delta': { const blk = this.#block(b, i, 'toolCall'); blk.card?.appendArgs(ev.delta || ''); this.scrollToEnd(); break; }
+      case 'toolcall_end': {
+        const call = ev.toolCall || {};
+        const blk = this.#block(b, i, 'toolCall', { id: call.id, name: call.name });
+        if (call.id) this.tools.set(call.id, blk.card);
+        blk.card.setCall(call);
+        this.app.onToolCall?.(call);
+        break;
+      }
+    }
+  }
+
+  endAssistant(m) {
+    const b = this.live || this.#assistantShell(m);
+    this.live = null;
+    this.#finalizeAssistant(b, m);
+    this.setWorking(this.app.state.isStreaming, 'Working…');
+  }
+
+  #block(b, i, type, info = {}) {
+    let blk = b.blocks[i];
+    if (blk && blk.type === type) return blk;
+    if (type === 'text') {
+      blk = { type, buf: '', el: h('div.md.cursor') };
+    } else if (type === 'thinking') {
+      const md = h('div.md');
+      const el = h('details.thinking.live', { open: this.app.settings.showThinking },
+        h('summary', h('span', { html: ICONS.chevron }), h('span.lbl', 'Thinking')), md);
+      blk = { type, buf: '', el, md };
+    } else {
+      const card = this.tools.get(info.id) || new ToolCard(info.id, info.name || 'tool', { expand: this.app.settings.expandTools });
+      blk = { type, card, el: card.el };
+    }
+    b.blocks[i] = blk;
+    // keep visual order by content index
+    const next = b.blocks.slice(i + 1).find((x) => x?.el?.isConnected);
+    if (next) b.body.insertBefore(blk.el, next.el); else b.body.append(blk.el);
+    this.scrollToEnd();
+    return blk;
+  }
+
+  #schedule(blk) {
+    if (blk.raf) return;
+    blk.raf = requestAnimationFrame(() => { blk.raf = 0; this.#flush(blk, false); });
+  }
+
+  #flush(blk, final) {
+    if (blk.raf) { cancelAnimationFrame(blk.raf); blk.raf = 0; }
+    if (blk.type === 'text') {
+      renderMarkdown(blk.el, blk.buf, { final });
+      blk.el.classList.toggle('cursor', !final);
+    } else if (blk.type === 'thinking') {
+      renderMarkdown(blk.md, blk.buf, { final });
+    }
+    this.scrollToEnd();
+  }
+
+  #finalizeAssistant(b, m) {
+    const content = Array.isArray(m?.content) ? m.content : [];
+    content.forEach((c, i) => {
+      if (c.type === 'text') {
+        const blk = this.#block(b, i, 'text');
+        blk.buf = c.text || '';
+        this.#flush(blk, true);
+        if (!blk.buf.trim()) blk.el.remove();
+      } else if (c.type === 'thinking') {
+        const blk = this.#block(b, i, 'thinking');
+        blk.buf = c.thinking || (c.redacted ? '_Reasoning hidden by the provider._' : '');
+        this.#flush(blk, true);
+        blk.el.classList.remove('live');
+        if (!blk.buf.trim()) blk.el.remove();
+      } else if (c.type === 'toolCall') {
+        const blk = this.#block(b, i, 'toolCall', { id: c.id, name: c.name });
+        if (c.id) this.tools.set(c.id, blk.card);
+        blk.card.setCall(c);
+      }
+    });
+    b.el.querySelectorAll('.cursor').forEach((e) => e.classList.remove('cursor'));
+    if (m?.model) b.el.querySelector('.a-model').textContent = m.model;
+
+    if (m?.stopReason === 'error' && m.errorMessage) {
+      b.body.append(h('div.alert.err', h('span', { html: ICONS.error }),
+        h('div.alert-body', h('b', 'Request failed. '), m.errorMessage),
+        h('div.alert-actions', h('button.btn.sm', { on: { click: () => this.app.retryLast() } }, 'Retry'))));
+    } else if (m?.stopReason === 'aborted') {
+      b.body.append(h('div', { style: { color: 'var(--muted)', fontSize: '12.5px' } }, 'Stopped.'));
+    } else if (m?.stopReason === 'length') {
+      b.body.append(h('div.alert.warn', h('span', { html: ICONS.warning }), h('div.alert-body', 'Response hit the output token limit.')));
+    }
+
+    const text = content.filter((c) => c.type === 'text').map((c) => c.text).join('\n\n').trim();
+    b.foot.replaceChildren();
+    if (text) {
+      const btn = h('button.icon-btn', { title: 'Copy response', html: ICONS.copy });
+      btn.addEventListener('click', async () => { await copyText(text); btn.innerHTML = ICONS.check; setTimeout(() => (btn.innerHTML = ICONS.copy), 1200); });
+      b.foot.append(btn);
+    }
+    const u = m?.usage;
+    if (u && (u.input || u.output)) {
+      b.foot.append(h('span.a-usage', `${fmtTokens(u.input + (u.cacheRead || 0))} in · ${fmtTokens(u.output)} out${u.cost?.total ? ' · ' + fmtCost(u.cost.total) : ''}`));
+    }
+    if (!b.body.children.length) b.el.remove();
+  }
+
+  // ---------------------------------------------------------- tools
+  #card(id, name) {
+    let card = this.tools.get(id);
+    if (!card) {
+      card = new ToolCard(id, name || 'tool', { expand: this.app.settings.expandTools });
+      this.tools.set(id, card);
+      this.add(h('div.msg', card.el));
+    }
+    return card;
+  }
+  toolStart(ev) { this.#card(ev.toolCallId, ev.toolName).start(ev.args); this.setWorking(true, `Running ${ev.toolName}…`); }
+  toolUpdate(ev) { this.#card(ev.toolCallId, ev.toolName).update(ev.partialResult); this.scrollToEnd(); }
+  toolEnd(ev) {
+    this.#card(ev.toolCallId, ev.toolName).finish(ev.result, ev.isError, ev.durationMs);
+    this.setWorking(this.app.state.isStreaming, 'Working…');
+    this.scrollToEnd();
+  }
+  #attachResult(m) {
+    const card = this.#card(m.toolCallId, m.toolName);
+    if (card.status !== 'ok' && card.status !== 'error') card.finish(m, m.isError);
+    return null;
+  }
+  setExpandAll(expand) { for (const c of this.tools.values()) c.setExpandDefault(expand); }
+
+  // ---------------------------------------------------------- bash (!cmd)
+  startBash(id, command) {
+    const pre = h('pre');
+    const exit = h('span.exit', h('span.spinner'));
+    const el = h('div.term', h('div.term-head', h('span', { html: ICONS.terminal }), h('span', '$ ' + command), exit), pre);
+    this.add(el);
+    this.bash.set(id, { el, pre, exit, buf: '' });
+  }
+  bashDelta(id, delta) {
+    const b = this.bash.get(id);
+    if (!b) return;
+    b.buf += delta;
+    b.pre.textContent = stripAnsi(b.buf).slice(-200_000);
+    b.pre.scrollTop = b.pre.scrollHeight;
+    this.scrollToEnd();
+  }
+  endBash(id, result) {
+    const b = this.bash.get(id);
+    if (!b) return;
+    if (result?.output != null && !b.buf) b.pre.textContent = stripAnsi(result.output);
+    if (!b.pre.textContent) b.pre.remove();
+    const code = result?.cancelled ? 'cancelled' : result?.exitCode != null ? `exit ${result.exitCode}` : '';
+    b.exit.replaceChildren(code);
+    if (result?.exitCode) b.exit.style.color = 'var(--err)';
+    this.bash.delete(id);
+  }
+  #addBashMessage(m) {
+    const pre = h('pre', stripAnsi(m.output || ''));
+    return this.add(h('div.term',
+      h('div.term-head', h('span', { html: ICONS.terminal }), h('span', '$ ' + m.command),
+        h('span.exit', m.cancelled ? 'cancelled' : m.exitCode != null ? `exit ${m.exitCode}` : '', m.excludeFromContext ? ' · not in context' : '')),
+      m.output ? pre : null));
+  }
+
+  // ---------------------------------------------------------- misc
+  #addCustom(m) {
+    const { text, images } = splitContent(m.content);
+    const md = h('div.md');
+    renderMarkdown(md, text);
+    return this.add(h('div.note-card', h('div.note-type', m.customType || 'extension'), md,
+      images.length ? h('div.media-grid', images.map((im) => mediaEl(`data:${im.mimeType};base64,${im.data}`, { caption: false }))) : null));
+  }
+
+  #addSummary(label, summary, tokensBefore) {
+    const box = h('div.summary-box', { hidden: true });
+    const md = h('div.md.note-card');
+    renderMarkdown(md, summary || '');
+    box.append(md);
+    const btn = h('button', { on: { click: () => { box.hidden = !box.hidden; } } }, `${label}${tokensBefore ? ` · ${fmtTokens(tokensBefore)} tokens before` : ''} · view summary`);
+    this.add(h('div.divider', btn));
+    return this.add(box);
+  }
+
+  notice(kind, html, actions = []) {
+    const el = h('div.alert.' + kind, { style: { marginBottom: '18px' } },
+      h('span', { html: ICONS[kind === 'err' ? 'error' : kind === 'warn' ? 'warning' : 'info'] }),
+      h('div.alert-body', { html }),
+      actions.length ? h('div.alert-actions', actions.map((a) => h('button.btn.sm', { on: { click: a.run } }, a.label))) : null);
+    return this.add(el);
+  }
+
+  divider(text) { return this.add(h('div.divider', h('span', text))); }
+
+  /** Small inline note for auto-route decisions ("Routed to X · quick task"). */
+  routeNote(text, reason, kind = 'info') {
+    return this.add(h('div.route-note.' + kind,
+      h('span', { html: '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M8.5 6H11a3 3 0 0 1 3 3 3 3 0 0 0 3 3M8.5 18H11a3 3 0 0 0 3-3 3 3 0 0 1 3-3"/></svg>' }),
+      h('span.rn-text', text), reason ? h('span.rn-reason', reason) : null));
+  }
+}
+
+export function splitContent(content) {
+  if (typeof content === 'string') return { text: content, images: [] };
+  const arr = Array.isArray(content) ? content : [];
+  return {
+    text: arr.filter((b) => b?.type === 'text').map((b) => b.text).join('\n'),
+    images: arr.filter((b) => b?.type === 'image'),
+  };
+}

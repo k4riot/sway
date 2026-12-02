@@ -1,0 +1,244 @@
+// Auto-route mode, modeled on OmniRoute combos: a named group of models with a main model and
+// a routing strategy. Before each prompt the router picks a model; when a model fails (after
+// pi's own retries) it falls back to the next healthy one and continues the request.
+// Failed models are put in a short cooldown (circuit breaker) so later prompts skip them.
+
+export const STRATEGIES = {
+  smart: {
+    label: 'Smart',
+    desc: 'Picks per prompt: cheapest capable model for quick tasks, the main model for real work, vision/long-context models when needed.',
+  },
+  priority: {
+    label: 'Priority fallback',
+    desc: 'Always uses the main model; falls back down the list only when it fails.',
+  },
+  'round-robin': {
+    label: 'Round-robin',
+    desc: 'Rotates through the models prompt by prompt to spread usage and rate limits.',
+  },
+  cheapest: {
+    label: 'Cheapest first',
+    desc: 'Uses the lowest-cost model, moving up the list on failure.',
+  },
+};
+
+const COOLDOWN_MS = 5 * 60 * 1000;
+const HARD = /\b(refactor|architect|architecture|design|debug|root cause|why does|implement|optimi[sz]e|performance|plan|review|security|migrat|rewrite|race condition|deadlock|algorithm|prove|benchmark|investigate|multi-?step|end-to-end)\b/i;
+const EASY = /^(hi|hey|hello|thanks|thank you|ok|yes|no|sure)\b|\b(rename|typo|format|reformat|lint|list|what is|what's|define|translate|summari[sz]e|spell|quick question|one-liner|regex for)\b/i;
+
+export const keyOf = (m) => (m ? `${m.provider}/${m.id}` : '');
+
+function cost(m) {
+  return m?.cost ? (m.cost.input || 0) + (m.cost.output || 0) * 0.25 : Number.POSITIVE_INFINITY;
+}
+
+export class Router {
+  /** storageKey: where benched models are remembered across restarts (per mode). */
+  constructor(storageKey = '') {
+    this.storageKey = storageKey;
+    this.cooldown = new Map(); // key -> until (ms)
+    this.rr = new Map(); // routeId -> index
+    try {
+      const saved = storageKey ? JSON.parse(localStorage.getItem(storageKey) || '{}') : {};
+      for (const [k, until] of Object.entries(saved)) if (until > Date.now()) this.cooldown.set(k, until);
+    } catch { /* ignore */ }
+  }
+
+  save() {
+    if (!this.storageKey) return;
+    const now = Date.now();
+    const out = {};
+    for (const [k, until] of this.cooldown) if (until > now) out[k] = until;
+    try { localStorage.setItem(this.storageKey, JSON.stringify(out)); } catch { /* ignore */ }
+  }
+
+  coolingDown(key) {
+    const until = this.cooldown.get(key);
+    if (!until) return false;
+    if (Date.now() > until) { this.cooldown.delete(key); return false; }
+    return true;
+  }
+
+  /** Benches a model; `ms` defaults to the provider's retry hint or 5 minutes. */
+  markFailed(key, ms = COOLDOWN_MS) { this.cooldown.set(key, Date.now() + ms); this.save(); }
+
+  /**
+   * A provider-wide quota (daily free requests, credits, billing) also benches the failed model's
+   * siblings that share it: same provider and, for free-tier limits, the other free models.
+   */
+  benchSiblings(failed, allModels, errorText, ms) {
+    if (!failed || !isAccountLimit(errorText)) return 0;
+    const freeTier = /\bfree\b/i.test(String(errorText)) || isFree(failed);
+    let n = 0;
+    for (const m of allModels) {
+      if (m.provider !== failed.provider || keyOf(m) === keyOf(failed)) continue;
+      if (freeTier && !isFree(m)) continue;
+      this.cooldown.set(keyOf(m), Date.now() + ms);
+      n++;
+    }
+    this.save();
+    return n;
+  }
+
+  /** Milliseconds until a benched model is tried again (0 = available). */
+  cooldownLeft(key) {
+    const until = this.cooldown.get(key);
+    return until && until > Date.now() ? until - Date.now() : 0;
+  }
+
+  clearCooldown(key) { if (this.cooldown.delete(key)) this.save(); }
+
+  /** Ordered member list for a route with the main model first. */
+  members(route, allModels) {
+    const byKey = new Map(allModels.map((m) => [keyOf(m), m]));
+    const keys = [route.main, ...(route.models || []).filter((k) => k !== route.main)].filter(Boolean);
+    return keys.map((k) => byKey.get(k)).filter(Boolean);
+  }
+
+  /**
+   * Chooses the model for a prompt.
+   * ctx: { message, images, contextTokens }
+   * returns { model, reason } or null when no member is usable.
+   */
+  pick(route, allModels, ctx = {}) {
+    const all = this.members(route, allModels);
+    if (!all.length) return null;
+    let pool = all.filter((m) => !this.coolingDown(keyOf(m)));
+    if (!pool.length) pool = all; // everything is cooling down: try anyway
+    const reasons = [];
+
+    if (ctx.images?.length) {
+      const vision = pool.filter((m) => (m.input || []).includes('image'));
+      if (vision.length) { pool = vision; reasons.push('images attached'); }
+    }
+    if (ctx.contextTokens) {
+      const fits = pool.filter((m) => !m.contextWindow || m.contextWindow > ctx.contextTokens * 1.15);
+      if (fits.length && fits.length < pool.length) { pool = fits; reasons.push('long context'); }
+    }
+
+    const main = pool.find((m) => keyOf(m) === route.main) || pool[0];
+    const cheapest = [...pool].sort((a, b) => cost(a) - cost(b))[0];
+
+    switch (route.strategy) {
+      case 'priority':
+        return { model: pool[0], reason: reasons.join(', ') || (pool[0] === all[0] ? 'main model' : 'main unavailable') };
+      case 'cheapest':
+        return { model: cheapest, reason: reasons.concat('lowest cost').join(', ') };
+      case 'round-robin': {
+        const i = (this.rr.get(route.id) || 0) % pool.length;
+        this.rr.set(route.id, i + 1);
+        return { model: pool[i], reason: reasons.concat(`rotation ${i + 1}/${pool.length}`).join(', ') };
+      }
+      default: {
+        // smart
+        const text = String(ctx.message || '');
+        const hard = text.length > 1200 || HARD.test(text) || (ctx.images?.length && /\b(fix|implement|build|match|recreate)\b/i.test(text));
+        const easy = !hard && text.length < 280 && (EASY.test(text) || text.split(/\s+/).length < 12);
+        if (easy && cheapest) return { model: cheapest, reason: reasons.concat('quick task').join(', ') };
+        return { model: main, reason: reasons.concat(hard ? 'complex task' : 'main model').join(', ') };
+      }
+    }
+  }
+
+  /**
+   * Next model to try after a failure, or null when the chain is exhausted.
+   * opts: { kind: 'limit'|'error'|'refusal', errorText, order: 'list'|'best', ctx: { images, contextTokens, message } }
+   * Limits/errors bench the failed model (for the provider's retry hint when given); a refusal does not,
+   * so the next task goes back to it.
+   */
+  next(route, allModels, failedKey, tried, opts = {}) {
+    if (opts.kind !== 'refusal') {
+      const ms = retryAfterMs(opts.errorText) ?? COOLDOWN_MS;
+      this.markFailed(failedKey, ms);
+      this.benchSiblings(allModels.find((m) => keyOf(m) === failedKey), allModels, opts.errorText, ms);
+    }
+    const all = this.members(route, allModels);
+    let order = route.strategy === 'cheapest' ? [...all].sort((a, b) => cost(a) - cost(b)) : all;
+    if (opts.order === 'best') order = rankBest(order, opts.ctx || {});
+    const ok = (m) => !tried.has(keyOf(m));
+    return order.find((m) => ok(m) && !this.coolingDown(keyOf(m))) || order.find(ok) || null;
+  }
+}
+
+/** Free-tier model: zero price or "free" in its id/name. */
+export function isFree(m) {
+  if (!m) return false;
+  if (/(^|[:\-/ ])free\b/i.test(`${m.id} ${m.name || ''}`)) return true;
+  return !!m.cost && (m.cost.input || 0) === 0 && (m.cost.output || 0) === 0;
+}
+
+/** Limits that won't clear by retrying the same model soon: daily/monthly quotas, credits, billing. */
+export function isAccountLimit(message) {
+  return /daily|per day|today|monthly|quota|free requests|credit|billing|insufficient|balance|exhausted|plan limit|usage limit|refill|resets? at/i.test(String(message || ''));
+}
+
+/** Errors worth failing over on (vs. user aborts or bad requests that every model would hit). */
+export function isFailoverError(message) {
+  // Like OmniRoute, fail over on any provider error except a deliberate abort.
+  return !/\b(abort(ed)?|cancel(l)?ed)\b/i.test(String(message || ''));
+}
+
+/** "Best suited" ranking: hard requirements first (vision, context), then capability for hard tasks
+ *  (price is the proxy) or cost for easy ones. */
+export function rankBest(models, ctx) {
+  const text = String(ctx.message || '');
+  const hard = text.length > 1200 || HARD.test(text);
+  return [...models]
+    .map((m) => {
+      let s = 0;
+      if (ctx.images?.length) s += (m.input || []).includes('image') ? 100 : -100;
+      if (ctx.contextTokens && m.contextWindow) s += m.contextWindow > ctx.contextTokens * 1.15 ? 50 : -100;
+      if (m.reasoning) s += hard ? 10 : 2;
+      const c = cost(m);
+      s += Number.isFinite(c) ? (hard ? Math.min(c, 40) / 4 : -Math.min(c, 40) / 4) : 0;
+      return [m, s];
+    })
+    .sort((a, b) => b[1] - a[1])
+    .map(([m]) => m);
+}
+
+/** Classifies a provider error. */
+export function errorKind(message) {
+  const m = String(message || '').toLowerCase();
+  if (/rate.?limit|429|quota|usage limit|limit (reached|exceeded)|too many requests|insufficient (credit|balance|funds)|billing|exhausted|capacity|overloaded|529|resource_exhausted|tokens per (minute|day)|daily limit/.test(m)) return 'limit';
+  return 'error';
+}
+
+/** Provider retry hint ("retry after 30s", "try again in 2 minutes", "resets in 1h",
+ *  "refill at 05:30 IST (00:00 UTC)") -> ms, clamped. */
+export function retryAfterMs(message) {
+  const text = String(message || '');
+  // Out of credit / payment required: won't clear until someone tops up, so bench for hours.
+  if (/\b402\b|payment required|insufficient[_ ](balance|quota|credit|funds)|top ?up|add credit|prepaid balance/i.test(text)) return 6 * 3600e3;
+  // An absolute reset time in UTC: wait until it next comes round.
+  const utc = /(\d{1,2}):(\d{2})\s*(?:UTC|GMT|Z)\b/i.exec(text);
+  if (utc && /refill|reset|renew|available|again|until|at/i.test(text)) {
+    const now = new Date();
+    const t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), +utc[1], +utc[2]));
+    if (t.getTime() <= now.getTime()) t.setUTCDate(t.getUTCDate() + 1);
+    return Math.max(30e3, Math.min(t.getTime() - now.getTime() + 60e3, 25 * 3600e3));
+  }
+  if (/daily|today|per day/i.test(text) && isAccountLimit(text) && !/(?:retry|try again|in)\s+\d/i.test(text)) {
+    const now = new Date();
+    const t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 1));
+    return t.getTime() - now.getTime();
+  }
+  const m = /(?:retry(?:[- ]after)?|try again|resets?|available again)\D{0,12}?(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b/i.exec(String(message || ''));
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  const long = isAccountLimit(text);
+  const u = m[2].toLowerCase();
+  const ms = u.startsWith('ms') || u.startsWith('milli') ? n : u.startsWith('h') ? n * 3600e3 : u.startsWith('m') ? n * 60e3 : n * 1e3;
+  return Math.max(30e3, Math.min(ms, (long ? 25 : 6) * 3600e3));
+}
+
+const REFUSAL = /^(?:\s*)(?:i(?:'m| am) (?:sorry|afraid)[^.]{0,80}(?:can(?:'|no)t|unable|not able)|i (?:can(?:'|no)t|won(?:'|)t|am unable to|am not able to|must decline to) (?:help|assist|comply|do (?:that|this)|provide|create|write|continue|complete|fulfil)|(?:sorry|unfortunately),? (?:but )?i (?:can(?:'|no)t|won(?:'|)t|am unable)|as an ai[^.]{0,60}(?:can(?:'|no)t|unable)|i(?:'m| am) not (?:able|allowed|permitted) to (?:help|assist|do|provide))/i;
+
+/** A final answer that declines the task (short, no tool calls, refusal phrasing). */
+export function isRefusal(message) {
+  if (!message || message.role !== 'assistant' || message.stopReason === 'error' || message.stopReason === 'aborted') return false;
+  const content = Array.isArray(message.content) ? message.content : [];
+  if (content.some((c) => c.type === 'toolCall')) return false;
+  const text = content.filter((c) => c.type === 'text').map((c) => c.text).join('\n').replace(/[\u2018\u2019]/g, "'").trim();
+  return text.length > 0 && text.length < 1500 && REFUSAL.test(text);
+}

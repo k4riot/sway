@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sway</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="vendor/xterm/xterm.css" />
+  <script src="vendor/highlight.min.js"></script>
+  <script src="vendor/hljs-languages/powershell.min.js"></script>
+  <script src="vendor/hljs-languages/glsl.min.js"></script>
+  <script src="vendor/hljs-languages/dockerfile.min.js"></script>
+  <script src="vendor/hljs-languages/cmake.min.js"></script>
+  <script src="vendor/xterm/xterm.js"></script>
+  <script src="vendor/xterm/addon-fit.js"></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar" aria-label="Sessions">
+      <div class="sb-top">
+        <div class="brand"><span class="brand-mark"><svg viewBox="0 0 1024 1024" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" transform="translate(0 -48)"><path d="M250 405 C 360 300, 470 300, 512 405 S 664 510, 774 405" stroke-opacity=".42" stroke-width="64"/><path d="M250 560 C 360 455, 470 455, 512 560 S 664 665, 774 560" stroke-width="88"/><path d="M250 715 C 360 610, 470 610, 512 715 S 664 820, 774 715" stroke-opacity=".42" stroke-width="64"/></g></svg></span><span class="brand-name">sway</span><span class="private-badge" id="private-badge" hidden>Private</span></div>
+        <button class="icon-btn" id="sb-collapse" title="Hide sidebar (Ctrl+B)" aria-label="Hide sidebar">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+        </button>
+      </div>
+      <div class="sb-actions">
+        <button class="sb-btn primary" id="btn-new" title="New chat (Ctrl+N)">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span>
+        </button>
+        <button class="sb-btn" id="btn-folder" title="Open a project folder (Ctrl+Shift+O)">
+          <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open folder</span>
+        </button>
+      </div>
+      <div class="sb-search">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="sb-filter" type="search" placeholder="Search chats" spellcheck="false" />
+      </div>
+      <div id="session-list" role="list"></div>
+      <div class="sb-bottom">
+        <div class="sb-private-row">
+          <button class="sb-btn ghost private-btn" id="btn-private" title="Private mode: a separate, PIN-locked workspace">
+            <svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><rect x="9" y="11" width="6" height="5" rx="1.2"/><path d="M10.3 11V9.6a1.7 1.7 0 0 1 3.4 0V11"/></svg><span>Private mode</span>
+          </button>
+          <button class="icon-btn" id="btn-lock" title="Lock now (Ctrl+Shift+L)" aria-label="Lock private mode" hidden>
+            <svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
+          </button>
+        </div>
+        <button class="sb-btn ghost" id="btn-terminal" title="Continue this session in the terminal (/terminal)">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg><span>Terminal mode</span>
+        </button>
+        <button class="sb-btn ghost" id="btn-settings" title="Settings (Ctrl+,)">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span>
+        </button>
+      </div>
+    </aside>
+
+    <main id="main">
+      <header id="topbar">
+        <button class="icon-btn" id="sb-open" title="Show sidebar (Ctrl+B)" aria-label="Show sidebar">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+        </button>
+        <div class="title-wrap">
+          <button id="session-title" class="session-title" title="Rename (/name)">New chat</button>
+          <button id="cwd-chip" class="cwd-chip" title="Project folder — click to change"></button>
+        </div>
+        <div class="top-actions">
+          <button class="icon-btn" id="btn-brain" title="Pi Brain: memory graph (Ctrl+G)" aria-label="Pi Brain">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="17" r="2"/><circle cx="19" cy="17" r="2"/><circle cx="12" cy="12" r="2.5"/><path d="M12 7v2.5M10.2 13.3 6.6 15.8M13.8 13.3l3.6 2.5"/></svg>
+          </button>
+          <button class="chip" id="routing-chip" title="Routing &amp; models: failover, auto routes, model order">
+            <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M8.5 6H11a3 3 0 0 1 3 3 3 3 0 0 0 3 3M8.5 18H11a3 3 0 0 0 3-3 3 3 0 0 1 3-3"/></svg>
+            <span id="routing-name">Routing</span>
+          </button>
+          <button class="chip" id="model-chip" title="Model (Ctrl+L) · cycle with Ctrl+P">
+            <span class="chip-dot"></span><span id="model-name">No model</span>
+            <svg viewBox="0 0 24 24" class="caret"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <button class="chip" id="thinking-chip" title="Thinking level (Shift+Tab to cycle)">
+            <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>
+            <span id="thinking-name">off</span>
+          </button>
+          <button class="icon-btn progress-btn" id="btn-progress" title="Progress & files used (Ctrl+J)" aria-label="Progress">
+            <svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="4.5" cy="18" r="1.5"/></svg>
+            <span class="badge" hidden></span>
+          </button>
+          <button class="icon-btn" id="btn-tree" title="Session tree (/tree)" aria-label="Session tree">
+            <svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 7v10M6 12h3a3 3 0 0 0 3-3V9M12 12h4"/></svg>
+          </button>
+          <button class="icon-btn" id="btn-palette" title="Commands (Ctrl+K)" aria-label="Commands">
+            <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <section id="transcript-wrap">
+        <div id="transcript" aria-live="polite"></div>
+        <button id="jump-bottom" class="jump" hidden title="Jump to latest (Ctrl+End)">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+        </button>
+      </section>
+
+      <div id="dock">
+        <div id="widgets-above" class="widgets"></div>
+        <div id="queue-bar" hidden></div>
+        <div id="composer">
+          <div id="attachments" hidden></div>
+          <div class="composer-row">
+            <textarea id="input" rows="1" spellcheck="true"
+              placeholder="Ask pi anything · / for commands · ! to run a shell command"></textarea>
+          </div>
+          <div class="composer-tools">
+            <button class="icon-btn" id="btn-attach" title="Attach images, videos or files (or drop / paste them)" aria-label="Attach">
+              <svg viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5 5 0 0 1-7-7l8.5-8.6a3.5 3.5 0 0 1 5 5L10.3 17.6a2 2 0 0 1-2.8-2.8l8-8"/></svg>
+            </button>
+            <button class="icon-btn" id="btn-slash" title="Slash commands" aria-label="Slash commands">
+              <svg viewBox="0 0 24 24"><path d="M15 4 9 20"/></svg>
+            </button>
+            <span class="hint" id="composer-hint">Enter to send · Shift+Enter for a new line</span>
+            <span class="spacer"></span>
+            <button id="btn-send" class="send" title="Send (Enter)" aria-label="Send">
+              <svg viewBox="0 0 24 24" class="i-send"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+              <svg viewBox="0 0 24 24" class="i-stop"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            </button>
+          </div>
+          <div id="palette" role="listbox" hidden></div>
+        </div>
+        <div id="widgets-below" class="widgets"></div>
+      </div>
+
+      <footer id="statusbar">
+        <span id="st-state" class="st-item"><i class="dot"></i><span>Starting…</span></span>
+        <span id="st-ext" class="st-item st-ext"></span>
+        <span class="spacer"></span>
+        <span id="st-queue" class="st-item" hidden></span>
+        <span id="st-tokens" class="st-item mono" title="Tokens in / out (session)"></span>
+        <span id="st-cost" class="st-item mono" title="Session cost"></span>
+        <span id="st-ctx" class="st-item" title="Context window usage">
+          <span class="ctx-bar"><span class="ctx-fill"></span></span><span class="ctx-label mono"></span>
+        </span>
+      </footer>
+    </main>
+  </div>
+
+  <div id="drop-overlay" hidden><div class="drop-card">
+    <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+    <div>Drop images, videos or files to attach</div>
+  </div></div>
+  <div id="modal-root"></div>
+  <div id="toasts" aria-live="polite"></div>
+</body>
+</html>

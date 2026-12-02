@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sway-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1a1c24"/><stop offset="1" stop-color="#0b0c10"/></linearGradient>
+    <linearGradient id="sway-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="230" fill="url(#sway-bg)"/>
+  <rect x="32" y="32" width="960" height="960" rx="230" fill="url(#sway-sheen)"/>
+  <g fill="none" stroke-linecap="round" transform="translate(0 -48)">
+    <path d="M250 405 C 360 300, 470 300, 512 405 S 664 510, 774 405" stroke="#fff" stroke-opacity=".38" stroke-width="64"/>
+    <path d="M250 560 C 360 455, 470 455, 512 560 S 664 665, 774 560" stroke="#fff" stroke-width="88"/>
+    <path d="M250 715 C 360 610, 470 610, 512 715 S 664 820, 774 715" stroke="#fff" stroke-opacity=".38" stroke-width="64"/>
+  </g>
+</svg>

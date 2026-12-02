@@ -1,0 +1,142 @@
+//! Small OS helpers, kept dependency-free.
+
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+pub const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+
+/// Prevents a console window from flashing up for background child processes.
+pub fn hide_console(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+/// Kills a process and all of its children (pi.cmd -> node -> tools).
+pub fn kill_tree(pid: u32) {
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("taskkill");
+        cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
+        hide_console(&mut cmd);
+        let _ = cmd.status();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .status();
+    }
+}
+
+pub fn home_dir() -> PathBuf {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    env::var_os(var)
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Per-user config folder for the app's own settings.
+pub fn app_config_dir() -> PathBuf {
+    #[cfg(windows)]
+    let base = env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join("AppData").join("Roaming"));
+    #[cfg(target_os = "macos")]
+    let base = home_dir().join("Library").join("Application Support");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let base = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".config"));
+    base.join("pi-app")
+}
+
+/// pi's agent folder for the current mode: private mode has its own (see private.rs).
+pub fn pi_agent_dir() -> PathBuf {
+    if crate::private::is_private() {
+        crate::private::agent_dir()
+    } else {
+        normal_agent_dir()
+    }
+}
+
+/// Normal mode's agent folder (~/.pi/agent unless PI_CODING_AGENT_DIR overrides it).
+pub fn normal_agent_dir() -> PathBuf {
+    env::var_os("PI_CODING_AGENT_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".pi").join("agent"))
+}
+
+/// Applies private.rs's environment overrides to a child process.
+pub fn apply_mode_env(cmd: &mut Command) {
+    for (k, v) in crate::private::child_env(&crate::brain::normal_vault_dir()) {
+        match v {
+            Some(v) => cmd.env(k, v),
+            None => cmd.env_remove(k),
+        };
+    }
+}
+
+/// Finds an executable on PATH, honoring PATHEXT on Windows.
+/// `skip` lets callers ignore folders (e.g. our own `pi` shim folder).
+pub fn which(name: &str, skip: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    let path = env::var_os("PATH")?;
+    let exts: Vec<String> = if cfg!(windows) {
+        if Path::new(name).extension().is_some() {
+            vec![String::new()]
+        } else {
+            env::var("PATHEXT")
+                .unwrap_or_else(|_| ".EXE;.CMD;.BAT".into())
+                .split(';')
+                .filter(|e| !e.is_empty())
+                .map(|e| e.to_ascii_lowercase())
+                .collect()
+        }
+    } else {
+        vec![String::new()]
+    };
+    for dir in env::split_paths(&path) {
+        if dir.as_os_str().is_empty() || skip(&dir) {
+            continue;
+        }
+        for ext in &exts {
+            let candidate = dir.join(format!("{name}{ext}"));
+            if is_executable(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn is_executable(p: &Path) -> bool {
+    match p.metadata() {
+        Ok(m) if m.is_file() => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                m.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                // .ps1 cannot be spawned directly; only accept real launchers.
+                let ext = p
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                matches!(ext.as_str(), "exe" | "cmd" | "bat" | "com")
+            }
+        }
+        _ => false,
+    }
+}

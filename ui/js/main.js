@@ -1,0 +1,1003 @@
+// Sway: app controller. Owns state, the pi process lifecycle and event routing.
+
+import { invoke } from './bridge.js';
+import { PiClient } from './rpc.js';
+import { h, ICONS, toast, picker, confirmDialog, inputDialog, fmtTokens, fmtCost, baseName, esc, topModal } from './ui.js';
+import { renderCtx } from './render.js';
+import { Transcript } from './transcript.js';
+import { Composer } from './composer.js';
+import { Sidebar } from './sidebar.js';
+import { ProgressPanel } from './progress.js';
+import { pickModel, pickThinking, pickSession, openSettings, showTree } from './commands.js';
+import { BrainView } from './brain.js';
+import { isListed, setSubscriptionProviders } from './modelui.js';
+import { PrivateMode, SWITCH_KEY } from './private.js';
+import { openRouting, routingSummary } from './routing.js';
+import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
+import { TerminalLauncher } from './termlauncher.js';
+import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal } from './router.js';
+
+class App {
+  constructor() {
+    this.pi = new PiClient();
+    this.settings = {};
+    this.launch = {};
+    this.state = {
+      cwd: '', sessionFile: null, sessionId: null, sessionName: null,
+      model: null, thinkingLevel: 'off', isStreaming: false, isCompacting: false,
+      steeringMode: 'one-at-a-time', followUpMode: 'one-at-a-time', autoCompaction: true, autoRetry: true,
+      commands: [], queue: { steering: [], followUp: [] }, running: false, handedOff: false,
+    };
+    this.statuses = new Map();
+    this.widgets = new Map();
+    this.extTitle = null;
+    this.stderr = [];
+    this.expectExit = false;
+    this.lastPrompt = null;
+    this.router = new Router();
+    this.modelsCache = null;
+    this.routeRun = null;
+    this.routeErr = null;
+  }
+
+  async init() {
+    const info = await invoke('get_launch');
+    this.launch = { ...info, ...info.launch };
+    this.settings = info.settings || {};
+    renderCtx.home = info.home;
+    // Private mode decides the theme, storage keys and model list before anything renders.
+    this.private = new PrivateMode(this, info.private);
+    this.isPrivate = this.private.active;
+    this.private.init();
+    // Benched models are remembered across restarts, separately per mode.
+    this.router = new Router(this.isPrivate ? 'pi-app.cooldowns.private' : 'pi-app.cooldowns');
+    let switched = null;
+    try { switched = JSON.parse(sessionStorage.getItem(SWITCH_KEY) || 'null'); sessionStorage.removeItem(SWITCH_KEY); } catch { /* ignore */ }
+    this.transcript = new Transcript(document.getElementById('transcript'), this);
+    this.composer = new Composer(this);
+    this.sidebar = new Sidebar(this);
+    this.progress = new ProgressPanel(this);
+    this.brain = new BrainView(this);
+    this.launcher = new TerminalLauncher(this);
+    this.applySettings(this.settings);
+    this.renderRoutingButton();
+    this.#bindChrome();
+    this.#bindKeys();
+
+    this.pi.stderrHandler = (line) => { this.stderr.push(line); if (this.stderr.length > 200) this.stderr.shift(); };
+    this.pi.exitHandler = (p) => this.#onExit(p);
+    this.pi.uiHandler = (req) => this.#onUiRequest(req);
+    this.pi.onEvent((rec) => this.#onEvent(rec));
+    await this.pi.attach();
+
+    this.sidebar.refresh();
+    if (switched) await this.start({ cwd: switched.cwd || this.launch.cwd, session: null, resumeLatest: false });
+    else await this.start({ cwd: this.launch.cwd, session: this.launch.session, resumeLatest: this.launch.resumeLatest });
+    if (this.isPrivate) await this.#enforcePrivateModel();
+    if (switched?.welcome) toast('Private mode is ready. Chats, Pi Brain memory and settings here are kept apart from normal mode.', 'success', { timeout: 7000 });
+    else if (switched) toast(this.isPrivate ? 'Private mode' : 'Back in normal mode', 'info', { timeout: 1800 });
+    this.composer.focus();
+  }
+
+  /** In private mode, start on one of the chosen models. */
+  async #enforcePrivateModel() {
+    const keys = this.settings.privateModels || [];
+    if (!keys.length || !this.state.running) return;
+    if (this.state.model && keys.includes(keyOf(this.state.model))) return;
+    const [provider, ...rest] = keys[0].split('/');
+    try {
+      const r = await this.pi.send({ type: 'set_model', provider, modelId: rest.join('/') });
+      this.homeKey = keys[0];
+      if (r) this.setModelState(r);
+      else await this.refreshState();
+    } catch (e) { toast(`Couldn't switch to ${keys[0]}: ${e.message}`, 'warning'); }
+  }
+
+  // ================================================================ process lifecycle
+  async start({ cwd, session = null, resumeLatest = false } = {}) {
+    this.expectExit = true;
+    this.state.running = false;
+    this.state.isStreaming = false;
+    this.stderr = [];
+    this.statuses.clear();
+    this.widgets.clear();
+    this.#renderExt();
+    this.setStatus('Starting pi…', 'busy');
+    let info;
+    try {
+      info = await invoke('pi_start', { opts: { cwd: cwd || this.state.cwd || this.launch.cwd, session, resumeLatest } });
+    } catch (e) {
+      this.expectExit = false;
+      this.#showStartupError(String(e));
+      return false;
+    }
+    this.pi.setGeneration(info.gen);
+    this.expectExit = false;
+    this.state.cwd = info.cwd;
+    this.state.handedOff = false;
+    renderCtx.cwd = info.cwd;
+    this.launch.piPath = info.piPath;
+    this.#renderCwd();
+    if (info.note) toast(info.note, 'info');
+    try {
+      const st = await this.pi.send({ type: 'get_state' }, { timeout: 60_000 });
+      this.state.running = true;
+      this.applyState(st);
+    } catch (e) {
+      if (!this.state.running) this.#showStartupError(`pi didn't respond: ${e.message}`);
+      return false;
+    }
+    await this.afterSessionChange({ skipState: true });
+    this.setStatus('Ready', 'idle');
+    this.composer.refresh();
+    return true;
+  }
+
+  async restart(opts) {
+    this.expectExit = true;
+    return this.start(opts);
+  }
+
+  async reload({ quiet = false } = {}) {
+    if (this.state.isStreaming && !(await confirmDialog({ title: 'Reload while pi is working?', message: 'The current run will be stopped.', okLabel: 'Reload' }))) return;
+    const ok = await this.restart({ cwd: this.state.cwd, session: this.state.sessionFile, resumeLatest: !this.state.sessionFile });
+    if (ok && !quiet) toast('Reloaded extensions, skills, prompt templates and context files.', 'success');
+  }
+
+  #onExit(p) {
+    if (this.expectExit || p.gen !== this.pi.gen || this.state.handedOff) return;
+    this.state.running = false;
+    this.state.isStreaming = false;
+    this.transcript.setWorking(false);
+    this.composer.refresh();
+    this.setStatus('pi stopped', 'down');
+    const tail = (p.stderrTail || this.stderr).slice(-12).join('\n');
+    this.transcript.notice('err',
+      `<b>pi exited${p.code != null ? ` (code ${p.code})` : ''}.</b>${tail ? `<pre style="margin:8px 0 0;white-space:pre-wrap;font:11.5px var(--font-mono)">${esc(tail)}</pre>` : ''}`,
+      [{ label: 'Restart', run: () => this.restart({ cwd: this.state.cwd, session: this.state.sessionFile }) }]);
+  }
+
+  #showStartupError(message) {
+    this.setStatus('pi not running', 'down');
+    const tail = this.stderr.slice(-15).join('\n');
+    const notFound = /find pi/i.test(message);
+    const card = h('div.handoff.startup-error',
+      h('span', { html: ICONS.warning }),
+      h('h2', notFound ? 'pi is not installed (or not on PATH)' : "pi couldn't start"),
+      h('p', message),
+      notFound ? h('p', h('code', 'npm install -g @earendil-works/pi-coding-agent'), h('br'), 'then restart this app, or point Settings at your pi executable.') : null,
+      tail ? h('pre', tail) : null,
+      h('div.row',
+        h('button.btn', { on: { click: () => openSettings(this) } }, 'Settings'),
+        h('button.btn.primary', { on: { click: () => this.start({ cwd: this.state.cwd || this.launch.cwd, session: this.state.sessionFile || this.launch.session }) } }, 'Try again')));
+    this.transcript.clear();
+    this.transcript.el.append(card);
+  }
+
+  // ================================================================ state
+  applyState(st) {
+    if (!st) return;
+    const s = this.state;
+    this.setModelState(st.model || null);
+    this.setThinkingState(st.thinkingLevel || 'off');
+    s.isStreaming = !!st.isStreaming;
+    s.isCompacting = !!st.isCompacting;
+    s.steeringMode = st.steeringMode || s.steeringMode;
+    s.followUpMode = st.followUpMode || s.followUpMode;
+    s.autoCompaction = st.autoCompactionEnabled ?? s.autoCompaction;
+    if (!this.homeKey && st.model && !this.activeRoute()) this.homeKey = keyOf(st.model);
+    const fileChanged = s.sessionFile !== (st.sessionFile || null);
+    s.sessionFile = st.sessionFile || null;
+    s.sessionId = st.sessionId || null;
+    s.sessionName = st.sessionName || null;
+    this.updateTitle();
+    if (fileChanged) this.sidebar.render();
+  }
+
+  async refreshState() {
+    try { this.applyState(await this.pi.send({ type: 'get_state' })); } catch { /* ignore */ }
+  }
+
+  async afterSessionChange({ skipState = false } = {}) {
+    try {
+      if (!skipState) this.applyState(await this.pi.send({ type: 'get_state' }));
+      const { messages } = (await this.pi.send({ type: 'get_messages' })) || {};
+      this.transcript.renderAll(messages || []);
+      this.progress.replay(messages || []);
+      this.firstUserText = firstUserText(messages);
+      this.updateTitle();
+    } catch (e) { toast(`Couldn't load the session: ${e.message}`, 'error'); }
+    this.loadCommands();
+    this.refreshStats();
+    this.sidebar.refreshSoon(150);
+  }
+
+  async loadCommands() {
+    try { this.state.commands = (await this.pi.send({ type: 'get_commands' }))?.commands || []; } catch { this.state.commands = []; }
+  }
+
+  setModelState(model) {
+    this.state.model = model;
+    this.renderModelChip();
+  }
+
+  renderRoutingButton() {
+    const chip = document.getElementById('routing-chip');
+    if (!chip) return;
+    const s = routingSummary(this);
+    document.getElementById('routing-name').textContent = s.text;
+    chip.classList.toggle('routing', s.on);
+  }
+
+  activeRoute() {
+    const id = this.settings.activeRoute;
+    return id ? (this.settings.routes || []).find((r) => r.id === id) || null : null;
+  }
+
+  renderModelChip() {
+    const model = this.state.model;
+    const route = this.activeRoute();
+    const chip = document.getElementById('model-chip');
+    const el = document.getElementById('model-name');
+    chip.classList.toggle('routing', !!route);
+    if (route) {
+      el.replaceChildren(h('span.route-ico', { html: ICONS.route }), route.name, h('span.chip-sub', model ? ` · ${model.name || model.id}` : ''));
+      chip.title = `Auto route “${route.name}” (${STRATEGIES[route.strategy]?.label || route.strategy}) — now on ${model ? model.provider + '/' + model.id : 'no model'}. Click to change.`;
+    } else if (model && this.homeKey && keyOf(model) !== this.homeKey && this.failoverCfg().enabled) {
+      const home = this.modelsCache?.models.find((m) => keyOf(m) === this.homeKey);
+      el.replaceChildren(h('span.route-ico', { html: ICONS.route }), model.name || model.id, h('span.chip-sub', ` · fallback for ${home?.name || this.homeKey.split('/').pop()}`));
+      chip.classList.add('routing');
+      chip.title = `Auto failover moved you to ${model.provider}/${model.id}. It switches back when your model is available again.`;
+    } else {
+      el.textContent = model ? (model.name || model.id) : 'No model';
+      chip.title = model ? `${model.provider}/${model.id} — click to change (Ctrl+L), Ctrl+P to cycle` : 'Select a model (Ctrl+L)';
+    }
+  }
+
+  /** Models for pickers: free + subscription providers unless "Show all" is on. `{ all: true }` skips the filter. */
+  async getModels(force = false, { all = false } = {}) {
+    if (force || !this.modelsCache || Date.now() - this.modelsCache.at > 60_000) {
+      const list = (await this.pi.send({ type: 'get_available_models' }))?.models || [];
+      this.modelsCache = { at: Date.now(), all: list };
+    }
+    const list = this.modelsCache.all;
+    this.modelsCache.models = list;
+    if (all) return list;
+    return this.pickerModels(list);
+  }
+
+  /** The picker's list (sync): private models, or free + subscription unless "Show all" is on. */
+  pickerModels(list = this.modelsCache?.all || []) {
+    if (this.isPrivate) {
+      const keys = this.settings.privateModels || [];
+      if (keys.length) {
+        const rank = new Map(keys.map((k, i) => [k, i]));
+        return list.filter((m) => rank.has(keyOf(m))).sort((a, b) => rank.get(keyOf(a)) - rank.get(keyOf(b)));
+      }
+    }
+    if (this.settings.showAllModels) return list;
+    return list.filter(isListed);
+  }
+
+  /** Explicit single-model choice: leaves auto-route mode. */
+  async chooseModel(m) {
+    try {
+      const r = await this.pi.send({ type: 'set_model', provider: m.provider, modelId: m.id });
+      this.homeKey = keyOf(m);
+      if (this.settings.activeRoute) await this.activateRoute('', { silent: true });
+      this.setModelState(r || m);
+      toast(`Model: ${m.name || m.id}`, 'success', { timeout: 1800 });
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async activateRoute(id, { silent = false } = {}) {
+    await this.updateSettings({ activeRoute: id || '' });
+    const route = this.activeRoute();
+    if (route && this.state.running) {
+      try {
+        const models = await this.getModels(false, { all: true });
+        const first = this.router.members(route, models).find((m) => !this.router.coolingDown(keyOf(m)));
+        if (first && keyOf(first) !== keyOf(this.state.model)) {
+          const r = await this.pi.send({ type: 'set_model', provider: first.provider, modelId: first.id });
+          this.state.model = r || first;
+        }
+      } catch (e) { toast(`Route: ${e.message}`, 'warning'); }
+    }
+    this.renderModelChip();
+    this.renderRoutingButton();
+    if (!silent) toast(route ? `Auto route on: ${route.name}` : 'Auto route off', 'info', { timeout: 2000 });
+  }
+
+  failoverCfg() {
+    const f = this.settings.failover && typeof this.settings.failover === 'object' ? this.settings.failover : {};
+    return {
+      enabled: f.enabled !== false,
+      onErrors: f.onErrors !== false,
+      onLimits: f.onLimits !== false,
+      onRefusals: f.onRefusals !== false,
+      switchBack: f.switchBack !== false,
+      order: f.order === 'list' ? 'list' : 'best',
+      models: Array.isArray(f.models) ? f.models : [],
+    };
+  }
+
+  /** The active route, or (outside routes) the implicit failover chain: your model + backups.
+   *  With no backups chosen, every model in the picker list is a backup (best suited first). */
+  effectiveRoute() {
+    const route = this.activeRoute();
+    if (route) return route;
+    const cfg = this.failoverCfg();
+    if (!cfg.enabled || !this.homeKey) return null;
+    const backups = cfg.models.length ? cfg.models : this.pickerModels().map(keyOf);
+    const models = [this.homeKey, ...backups.filter((k) => k !== this.homeKey)];
+    if (models.length < 2) return null;
+    return { id: '__failover', implicit: true, auto: !cfg.models.length, name: 'Auto failover', strategy: 'priority', main: this.homeKey, models };
+  }
+
+  /** Picks the model for this prompt (route strategy, or switch back to your model) and switches pi to it. */
+  async #routeFor(message, images) {
+    this.routeRun = null;
+    this.routeErr = null;
+    this.retryAborted = false;
+    this.lastAssistant = null;
+    let models;
+    try { models = await this.getModels(false, { all: true }); } catch { return; }
+    const route = this.effectiveRoute();
+    if (!route) return;
+    const ctx = { message, images, contextTokens: this.ctxTokens };
+    let pick;
+    if (route.implicit) {
+      const cur = this.state.model;
+      const curKey = keyOf(cur);
+      if (this.failoverCfg().switchBack || this.router.coolingDown(curKey)) pick = this.router.pick(route, models, ctx);
+      else pick = { model: cur, reason: '' };
+      if (pick?.model && keyOf(pick.model) === route.main && curKey !== route.main) pick.reason = 'your model is available again';
+      else if (pick) pick.reason = pick.reason === 'main model' ? '' : pick.reason;
+    } else {
+      pick = this.router.pick(route, models, ctx);
+    }
+    if (!pick?.model) { if (!route.implicit) toast(`Route “${route.name}” has no available models.`, 'warning'); return; }
+    const key = keyOf(pick.model);
+    this.routeRun = { route, tried: new Set([key]), attempts: 0, ctx };
+    if (key !== keyOf(this.state.model)) {
+      try {
+        const r = await this.pi.send({ type: 'set_model', provider: pick.model.provider, modelId: pick.model.id });
+        this.setModelState(r || pick.model);
+        this.transcript.routeNote(route.implicit ? `Back on ${pick.model.name || pick.model.id}` : `Routed to ${pick.model.name || pick.model.id}`, pick.reason);
+      } catch (e) { toast(`Route: ${e.message}`, 'warning'); }
+    }
+  }
+
+  /** Another model in the current chain that isn't benched or already tried. */
+  #hasFallback() {
+    const run = this.routeRun;
+    const route = run && (run.route.implicit ? this.effectiveRoute() : this.activeRoute());
+    if (!route) return false;
+    const cur = keyOf(this.state.model);
+    return this.router.members(route, this.modelsCache?.all || []).some((m) => keyOf(m) !== cur && !run.tried.has(keyOf(m)) && !this.router.coolingDown(keyOf(m)));
+  }
+
+  /** After a failed or refused run: reroute to the next best model and continue (OmniRoute-style). */
+  async #routeFallback(kind, detail) {
+    const run = this.routeRun;
+    this.routeErr = null;
+    const cfg = this.failoverCfg();
+    if (!run) return;
+    if ((kind === 'limit' && !cfg.onLimits) || (kind === 'error' && !cfg.onErrors) || (kind === 'refusal' && !cfg.onRefusals)) return;
+    if (kind !== 'refusal' && !isFailoverError(detail)) return;
+    const route = run.route.implicit ? this.effectiveRoute() : this.activeRoute();
+    if (!route || route.id !== run.route.id) return;
+    const models = await this.getModels(false, { all: true }).catch(() => []);
+    const failed = keyOf(this.state.model);
+    const failedName = this.state.model?.name || failed;
+    const chainLen = this.router.members(route, models).length;
+    const order = route.implicit ? cfg.order : route.strategy === 'smart' ? 'best' : 'list';
+    const next = run.attempts + 1 < chainLen + 1 ? this.router.next(route, models, failed, run.tried, { kind, errorText: detail, order, ctx: run.ctx }) : null;
+    if (!next) {
+      const what = kind === 'refusal' ? 'declined' : 'failed';
+      const soonest = Math.min(...this.router.members(route, models).map((m) => this.router.cooldownLeft(keyOf(m)) || Infinity));
+      const hint = Number.isFinite(soonest) ? ` The first one is available again ${soonest > 90 * 60e3 ? 'at ' + new Date(Date.now() + soonest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'in ~' + Math.max(1, Math.round(soonest / 60000)) + 'm'}.` : '';
+      this.transcript.notice('err', `<b>Stopped: every model in “${esc(route.name)}” ${what}</b> (${run.tried.size} tried).${hint} Last: ${esc(String(detail).slice(0, 300))}`, [{ label: 'Retry', run: () => this.retryLast() }]);
+      return;
+    }
+    run.attempts++;
+    run.tried.add(keyOf(next));
+    try {
+      const r = await this.pi.send({ type: 'set_model', provider: next.provider, modelId: next.id });
+      this.setModelState(r || next);
+    } catch (e) { toast(`Route: ${e.message}`, 'error'); return; }
+    const nextName = next.name || next.id;
+    const back = this.router.cooldownLeft(failed);
+    const mins = back ? Math.max(1, Math.round(back / 60000)) : 0;
+    const when = back > 90 * 60e3 ? `at ${new Date(Date.now() + back).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `in ~${mins}m`;
+    if (kind === 'refusal') this.transcript.routeNote(`${failedName} declined → trying ${nextName}`, `the next task goes back to ${failedName}`, 'warn');
+    else if (kind === 'limit') this.transcript.routeNote(`${failedName} hit a limit → switched to ${nextName}`, `back to ${failedName} ${when}`, 'warn');
+    else this.transcript.routeNote(`${failedName} failed → continuing with ${nextName}`, String(detail).slice(0, 140), 'warn');
+    const message = kind === 'refusal'
+      ? 'Another model declined this request. Please handle my original request above as fully as you appropriately can.'
+      : 'Continue with my previous request. (The previous model hit a provider error, so you are taking over; pick up exactly where it stopped.)';
+    try { await this.pi.send({ type: 'prompt', message }); } catch (e) { toast(e.message, 'error'); }
+  }
+
+  setThinkingState(level) {
+    this.state.thinkingLevel = level;
+    document.getElementById('thinking-name').textContent = level || 'off';
+    document.getElementById('thinking-chip').style.display = this.state.model && this.state.model.reasoning === false ? 'none' : '';
+  }
+
+  updateTitle() {
+    const s = this.state;
+    const title = s.sessionName || this.firstUserText || 'New chat';
+    document.getElementById('session-title').textContent = title;
+    const win = this.extTitle || `${title} · ${baseName(s.cwd)} — Sway`;
+    if (win !== this.lastWinTitle) {
+      this.lastWinTitle = win;
+      document.title = win;
+      invoke('set_window_title', { title: win }).catch(() => {});
+    }
+  }
+
+  #renderCwd() {
+    const chip = document.getElementById('cwd-chip');
+    chip.textContent = this.state.cwd.replace(this.launch.home, '~');
+    chip.title = `${this.state.cwd}\nClick to open another folder`;
+  }
+
+  setStatus(text, s) {
+    const el = document.getElementById('st-state');
+    el.dataset.s = s;
+    el.querySelector('span').textContent = text;
+  }
+
+  async refreshStats() {
+    let st;
+    try { st = await this.pi.send({ type: 'get_session_stats' }); } catch { return; }
+    const t = st?.tokens || {};
+    document.getElementById('st-tokens').textContent = t.total ? `↑${fmtTokens(t.input + (t.cacheRead || 0))} ↓${fmtTokens(t.output)}` : '';
+    document.getElementById('st-cost').textContent = st?.cost ? fmtCost(st.cost) : '';
+    const ctx = st?.contextUsage;
+    this.ctxTokens = ctx?.tokens || 0;
+    const ctxEl = document.getElementById('st-ctx');
+    if (ctx && ctx.contextWindow) {
+      const pct = ctx.percent ?? (ctx.tokens != null ? (ctx.tokens / ctx.contextWindow) * 100 : null);
+      ctxEl.hidden = false;
+      ctxEl.querySelector('.ctx-fill').style.width = `${Math.min(100, pct || 0)}%`;
+      ctxEl.querySelector('.ctx-label').textContent = pct != null ? `${Math.round(pct)}% of ${fmtTokens(ctx.contextWindow)}` : `– / ${fmtTokens(ctx.contextWindow)}`;
+      ctxEl.classList.toggle('hot', pct >= 70 && pct < 90);
+      ctxEl.classList.toggle('full', pct >= 90);
+      ctxEl.title = `Context: ${ctx.tokens != null ? ctx.tokens.toLocaleString() : '?'} of ${ctx.contextWindow.toLocaleString()} tokens`;
+    } else ctxEl.hidden = true;
+  }
+
+  // ================================================================ events from pi
+  #onEvent(ev) {
+    const t = this.transcript;
+    switch (ev.type) {
+      case 'agent_start':
+        this.state.isStreaming = true;
+        this.composer.refresh();
+        this.setStatus('Working…', 'busy');
+        t.setWorking(true);
+        break;
+      case 'agent_settled':
+        this.state.isStreaming = false;
+        t.setWorking(false);
+        this.composer.refresh();
+        this.setStatus(ev.aborted ? 'Stopped' : 'Ready', 'idle');
+        this.refreshStats();
+        this.refreshState();
+        this.sidebar.refreshSoon();
+        this.progress.render();
+        if (!document.hasFocus() && !ev.aborted) this.#flash();
+        if ((!ev.aborted || this.retryAborted) && this.routeErr) { this.retryAborted = false; this.#routeFallback(errorKind(this.routeErr), this.routeErr); }
+        else if (!ev.aborted && this.routeRun && isRefusal(this.lastAssistant)) this.#routeFallback('refusal', 'refused the task');
+        else {
+          this.routeErr = null;
+          // A model that just worked is healthy again: lift any bench on it.
+          if (!ev.aborted && this.state.model) this.router.clearCooldown(keyOf(this.state.model));
+        }
+        break;
+      case 'message_start': {
+        const m = ev.message || {};
+        if (m.role === 'user') { t.addUser(m); if (!this.firstUserText) { this.firstUserText = firstUserText([m]); this.updateTitle(); } }
+        else if (m.role === 'assistant') t.startAssistant(m);
+        else if (m.role === 'custom' || m.role === 'bashExecution' && !this.runningBash) t.addMessage(m);
+        break;
+      }
+      case 'message_update':
+        if (ev.assistantMessageEvent) t.assistantEvent(ev.assistantMessageEvent);
+        break;
+      case 'message_end':
+        if (ev.message?.role === 'assistant') {
+          t.endAssistant(ev.message);
+          this.lastAssistant = ev.message;
+          if (ev.message.stopReason === 'error') this.routeErr = ev.message.errorMessage || 'provider error';
+          else if (ev.message.stopReason !== 'aborted') this.routeErr = null;
+        }
+        else if (ev.message?.role === 'toolResult') t.addMessage(ev.message);
+        break;
+      case 'tool_execution_start':
+        t.toolStart(ev);
+        this.progress.observeToolCall({ name: ev.toolName, arguments: ev.args });
+        break;
+      case 'tool_execution_update': t.toolUpdate(ev); break;
+      case 'tool_execution_end':
+        t.toolEnd(ev);
+        if (String(ev.toolName).startsWith('brain_') && this.brain.open) setTimeout(() => this.brain.refresh(), 300);
+        break;
+      case 'queue_update':
+        this.state.queue = { steering: ev.steering || [], followUp: ev.followUp || [] };
+        this.#renderQueue();
+        break;
+      case 'compaction_start':
+        this.state.isCompacting = true;
+        this.setStatus(ev.reason === 'manual' ? 'Compacting…' : 'Context full, compacting…', 'warn');
+        this.compactNotice = t.notice('info', `<b>Compacting context</b> (${esc(ev.reason)})…`);
+        break;
+      case 'compaction_end':
+        this.state.isCompacting = false;
+        this.compactNotice?.remove();
+        if (ev.result) t.addMessage({ role: 'compactionSummary', summary: ev.result.summary, tokensBefore: ev.result.tokensBefore });
+        else if (ev.errorMessage) t.notice('err', `<b>Compaction failed.</b> ${esc(ev.errorMessage)}`);
+        else if (ev.aborted) toast('Compaction cancelled.', 'info');
+        this.setStatus(this.state.isStreaming ? 'Working…' : 'Ready', this.state.isStreaming ? 'busy' : 'idle');
+        this.refreshStats();
+        break;
+      case 'auto_retry_start': {
+        // A quota or rate limit won't clear in a few seconds: switch models now instead of retrying.
+        if (this.routeRun && !this.retryAborted && errorKind(ev.errorMessage) === 'limit' && this.failoverCfg().onLimits && this.#hasFallback()) {
+          this.retryAborted = true;
+          this.routeErr = ev.errorMessage;
+          this.pi.send({ type: 'abort_retry' }).catch(() => {});
+          this.setStatus('Switching model…', 'warn');
+          break;
+        }
+        this.retryNotice?.remove();
+        const secs = Math.round((ev.delayMs || 0) / 1000);
+        this.retryNotice = t.notice('warn', `<b>${esc(ev.errorMessage || 'Request failed')}</b> — retrying (attempt ${ev.attempt}/${ev.maxAttempts}) in ${secs}s…`,
+          [{ label: 'Cancel retry', run: () => this.pi.send({ type: 'abort_retry' }).catch(() => {}) }]);
+        this.setStatus('Retrying…', 'warn');
+        break;
+      }
+      case 'auto_retry_end':
+        if (this.retryAborted) break; // we cancelled it to fail over
+        if (ev.success) this.routeErr = null;
+        else if (ev.finalError) this.routeErr = ev.finalError;
+        this.retryNotice?.remove();
+        this.retryNotice = null;
+        if (!ev.success && ev.finalError) t.notice('err', `<b>Gave up after retries.</b> ${esc(ev.finalError)}`, [{ label: 'Retry', run: () => this.retryLast() }]);
+        break;
+      case 'summarization_retry_scheduled': this.setStatus(`Summary failed, retrying (${ev.attempt}/${ev.maxAttempts})…`, 'warn'); break;
+      case 'session_info_changed':
+        this.state.sessionName = ev.name || null;
+        this.updateTitle();
+        this.sidebar.refreshSoon();
+        break;
+      case 'thinking_level_changed': this.setThinkingState(ev.level); break;
+      case 'bash_execution_update': t.bashDelta(ev.id, ev.delta || ''); break;
+      case 'extension_error':
+        toast(`Extension error in ${baseName(ev.extensionPath)} (${ev.event}): ${ev.error}`, 'error');
+        break;
+      default: break;
+    }
+  }
+
+  onToolCall(call) { this.progress.observeToolCall(call); }
+
+  #flash() {
+    const prev = document.title;
+    document.title = '● ' + prev;
+    const restore = () => { document.title = prev; window.removeEventListener('focus', restore); };
+    window.addEventListener('focus', restore);
+  }
+
+  // ================================================================ extension UI
+  async #onUiRequest(req) {
+    const started = Date.now();
+    const expired = () => req.timeout && Date.now() - started >= req.timeout - 50;
+    const reply = (payload) => { if (!expired()) this.pi.respondUI(req.id, payload).catch(() => {}); };
+    switch (req.method) {
+      case 'select': {
+        const it = await picker({
+          title: req.title || 'Choose', items: (req.options || []).map((o) => ({ id: o, title: o })),
+          placeholder: 'Filter…', timeout: req.timeout,
+        });
+        reply(it ? { value: it.id } : { cancelled: true });
+        break;
+      }
+      case 'confirm': {
+        const ok = await confirmDialog({ title: req.title || 'Confirm', message: req.message, okLabel: 'Yes', cancelLabel: 'No', timeout: req.timeout });
+        reply({ confirmed: ok });
+        break;
+      }
+      case 'input': {
+        const v = await inputDialog({ title: req.title || 'Input', placeholder: req.placeholder || '', timeout: req.timeout });
+        reply(v == null ? { cancelled: true } : { value: v });
+        break;
+      }
+      case 'editor': {
+        const v = await inputDialog({ title: req.title || 'Edit', value: req.prefill || '', multiline: true, okLabel: 'Save', help: 'Ctrl+Enter to save', timeout: req.timeout });
+        reply(v == null ? { cancelled: true } : { value: v });
+        break;
+      }
+      case 'notify': toast(req.message, req.notifyType || 'info'); break;
+      case 'setStatus':
+        if (req.statusText == null || req.statusText === '') this.statuses.delete(req.statusKey); else this.statuses.set(req.statusKey, req.statusText);
+        this.#renderExt();
+        break;
+      case 'setWidget':
+        if (!req.widgetLines) this.widgets.delete(req.widgetKey);
+        else this.widgets.set(req.widgetKey, { lines: req.widgetLines, placement: req.widgetPlacement || 'aboveEditor' });
+        this.#renderExt();
+        break;
+      case 'setTitle': this.extTitle = req.title || null; this.lastWinTitle = null; this.updateTitle(); break;
+      case 'set_editor_text': this.composer.setText(req.text || ''); break;
+      default: if (req.id && ['select', 'confirm', 'input', 'editor'].includes(req.method)) reply({ cancelled: true });
+    }
+  }
+
+  #renderExt() {
+    const st = document.getElementById('st-ext');
+    st.replaceChildren(...[...this.statuses.values()].map((v) => h('span', { title: v }, v)));
+    const above = document.getElementById('widgets-above');
+    const below = document.getElementById('widgets-below');
+    above.replaceChildren();
+    below.replaceChildren();
+    for (const [, w] of this.widgets) (w.placement === 'belowEditor' ? below : above).append(h('div.widget', w.lines.join('\n')));
+  }
+
+  #renderQueue() {
+    const bar = document.getElementById('queue-bar');
+    const { steering, followUp } = this.state.queue;
+    const n = steering.length + followUp.length;
+    bar.hidden = n === 0;
+    const sq = document.getElementById('st-queue');
+    sq.hidden = n === 0;
+    sq.textContent = `${n} queued`;
+    if (!n) { bar.replaceChildren(); return; }
+    bar.replaceChildren(
+      ...steering.map((m) => h('span.q-item', { title: m }, h('b', 'steer'), h('span', m))),
+      ...followUp.map((m) => h('span.q-item', { title: m }, h('b', 'follow-up'), h('span', m))),
+      h('button.q-restore', { title: 'Alt+Up', on: { click: () => this.restoreQueue() } }, 'Edit queued'));
+  }
+
+  // ================================================================ actions
+  async sendPrompt(message, images, mode = 'auto') {
+    if (!this.state.running) {
+      toast('pi is not running.', 'error', { actions: [{ label: 'Restart', run: () => this.restart({ cwd: this.state.cwd, session: this.state.sessionFile }) }] });
+      throw new Error('not running');
+    }
+    if (!this.state.isStreaming) await this.#routeFor(message, images);
+    const cmd = { type: 'prompt', message };
+    if (images?.length) cmd.images = images;
+    if (this.state.isStreaming) cmd.streamingBehavior = mode === 'followUp' ? 'followUp' : 'steer';
+    this.lastPrompt = { message, images };
+    try {
+      const r = await this.pi.send(cmd);
+      if (r?.disposition === 'handled') { this.loadCommands(); this.refreshState(); }
+    } catch (e) {
+      toast(e.message, 'error');
+      throw e;
+    }
+  }
+
+  retryLast() {
+    if (!this.lastPrompt) {
+      const msgs = [...this.transcript.el.querySelectorAll('.msg-user .bubble')];
+      const last = msgs[msgs.length - 1]?.textContent;
+      if (last) return this.sendPrompt(last, []);
+      toast('Nothing to retry yet.', 'info');
+      return;
+    }
+    return this.sendPrompt(this.lastPrompt.message, this.lastPrompt.images);
+  }
+
+  async runBash(command, excludeFromContext) {
+    if (!this.state.running) return toast('pi is not running.', 'error');
+    const id = `bash-${Date.now()}`;
+    this.runningBash = true;
+    this.transcript.startBash(id, command);
+    try {
+      const r = await this.pi.send({ id, type: 'bash', command, excludeFromContext });
+      this.transcript.endBash(id, r);
+    } catch (e) {
+      this.transcript.endBash(id, { output: e.message, exitCode: 1 });
+    } finally {
+      this.runningBash = false;
+      this.refreshStats();
+    }
+  }
+
+  async abort() {
+    if (this.transcript.bash.size) this.pi.send({ type: 'abort_bash' }).catch(() => {});
+    if (!this.state.isStreaming && !this.state.isCompacting) return;
+    this.setStatus('Stopping…', 'warn');
+    try {
+      const q = await this.pi.send({ type: 'clear_queue' });
+      const restored = [...(q?.steering || []), ...(q?.followUp || [])];
+      if (restored.length && !this.composer.input.value.trim()) this.composer.setText(restored.join('\n\n'));
+    } catch { /* ignore */ }
+    this.pi.send({ type: 'abort' }).catch((e) => toast(e.message, 'error'));
+  }
+
+  async restoreQueue() {
+    try {
+      const q = await this.pi.send({ type: 'clear_queue' });
+      const restored = [...(q?.steering || []), ...(q?.followUp || [])];
+      if (!restored.length) return;
+      const cur = this.composer.input.value.trim();
+      this.composer.setText([...restored, cur].filter(Boolean).join('\n\n'));
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async compact(instructions) {
+    if (this.state.isStreaming) { toast('Wait for pi to finish (or press Esc) before compacting.', 'info'); return; }
+    try {
+      await this.pi.send({ type: 'compact', ...(instructions ? { customInstructions: instructions } : {}) });
+      toast('Context compacted.', 'success', { timeout: 2500 });
+    } catch (e) { toast(`Compaction failed: ${e.message}`, 'error'); }
+    this.refreshStats();
+  }
+
+  async newSession() {
+    if (!this.state.running) return this.start({ cwd: this.state.cwd });
+    if (this.state.isStreaming && !(await confirmDialog({ title: 'Start a new chat?', message: 'pi is still working; the current run will be stopped.', okLabel: 'New chat' }))) return;
+    if (this.state.isStreaming) await this.pi.send({ type: 'abort' }).catch(() => {});
+    try {
+      const r = await this.pi.send({ type: 'new_session' });
+      if (r?.cancelled) { toast('An extension cancelled starting a new session.', 'info'); return; }
+      this.firstUserText = null;
+      this.lastPrompt = null;
+      await this.afterSessionChange();
+      this.composer.focus();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async openSession(path, cwd) {
+    if (!path || path === this.state.sessionFile) return;
+    if (this.state.isStreaming && !(await confirmDialog({ title: 'Switch chats?', message: 'pi is still working; the current run will be stopped.', okLabel: 'Switch' }))) return;
+    const sameFolder = cwd && this.state.running && cwd.toLowerCase() === this.state.cwd.toLowerCase();
+    this.firstUserText = null;
+    this.lastPrompt = null;
+    if (sameFolder) {
+      try {
+        if (this.state.isStreaming) await this.pi.send({ type: 'abort' }).catch(() => {});
+        const r = await this.pi.send({ type: 'switch_session', sessionPath: path });
+        if (r?.cancelled) { toast('An extension cancelled the switch.', 'info'); return; }
+        await this.afterSessionChange();
+        return;
+      } catch (e) { toast(`Switch failed (${e.message}); restarting pi for that session.`, 'warning'); }
+    }
+    await this.restart({ cwd: cwd || this.state.cwd, session: path });
+  }
+
+  async openFolder(path) {
+    if (!path) path = await invoke('pick_folder', { start: this.state.cwd || null }).catch(() => null);
+    if (!path) return;
+    this.firstUserText = null;
+    this.progress.reset();
+    await this.restart({ cwd: path });
+  }
+
+  /** Opens a tool from the terminal-mode launcher. pi takes over the session; others run alongside. */
+  async openTool(t) {
+    if (t.id === 'pi') return this.handoff();
+    if (!terminalAvailable()) { warnNoXterm(); return; }
+    if (this.term) { toast('A terminal is already open. Close it first.', 'info'); this.term.term?.focus(); return; }
+    this.brain.close();
+    this.term = new TermView(this, { tool: t, onExit: () => { this.term = null; this.composer.focus(); } });
+    try {
+      await this.term.open({ cwd: this.state.cwd || this.launch.cwd, tool: t });
+    } catch (e) {
+      this.term = null;
+      toast(`Couldn't start ${t.name}: ${e}`, 'error');
+    }
+  }
+
+  /** Terminal mode: classic pi (TUI) inside the app, on the same session. */
+  async handoff(hint, { external = false } = {}) {
+    if (!external && !terminalAvailable()) { warnNoXterm(); external = true; }
+    if (external) return this.#handoffExternal(hint);
+    if (this.term) { this.term.term?.focus(); return; }
+    const file = this.state.sessionFile;
+    const cwd = this.state.cwd;
+    if (this.state.isStreaming && !(await confirmDialog({ title: 'Switch to terminal mode?', message: 'pi is still working; the current run will be stopped first.', okLabel: 'Switch' }))) return;
+    this.brain.close();
+    this.expectExit = true;
+    this.state.handedOff = true;
+    await invoke('pi_stop').catch(() => {});
+    this.state.running = false;
+    this.state.isStreaming = false;
+    this.setStatus('Terminal mode', 'busy');
+    this.composer.refresh();
+    const back = async () => {
+      this.term = null;
+      this.state.handedOff = false;
+      await this.start({ cwd, session: file, resumeLatest: !file });
+      this.composer.focus();
+    };
+    this.term = new TermView(this, {
+      hint,
+      onExit: back,
+      onExternal: () => { this.term = null; this.#handoffExternal(hint, { file, cwd, alreadyStopped: true }); },
+    });
+    try {
+      await this.term.open({ cwd, session: file });
+    } catch (e) {
+      toast(`Couldn't start the in-app terminal: ${e}. Using a separate window.`, 'warning');
+      this.term = null;
+      return this.#handoffExternal(hint, { file, cwd, alreadyStopped: true });
+    }
+  }
+
+  /** Separate terminal window running classic pi (TUI). */
+  async #handoffExternal(hint, { file: fileArg, cwd: cwdArg, alreadyStopped = false } = {}) {
+    if (!alreadyStopped) return this.#handoffExternalOld(hint);
+    const file = fileArg ?? this.state.sessionFile;
+    this.expectExit = true;
+    this.state.handedOff = true;
+    try { await invoke('open_terminal', { cwd: cwdArg || this.state.cwd, args: file ? ['--session', file] : [] }); } catch (e) { toast(String(e), 'error'); }
+    this.setStatus('In terminal', 'down');
+    this.composer.refresh();
+    const back = () => this.start({ cwd: cwdArg || this.state.cwd, session: file, resumeLatest: !file });
+    this.transcript.clear();
+    this.transcript.el.append(h('div.handoff',
+      h('span', { html: ICONS.terminal }),
+      h('h2', 'This session is open in a terminal window'),
+      h('p', hint ? `${hint} Type /gui there to bring it back, or use the button below once you've closed it.` : "Keep going in the terminal. Type /gui there to come back, or click below once you've closed it."),
+      h('div.row', h('button.btn.primary', { on: { click: back } }, 'Bring it back here'))));
+  }
+
+  async #handoffExternalOld(hint) {
+    const file = this.state.sessionFile;
+    if (this.state.isStreaming && !(await confirmDialog({ title: 'Move to the terminal?', message: 'pi is still working; the current run will be stopped first.', okLabel: 'Move' }))) return;
+    this.expectExit = true;
+    this.state.handedOff = true;
+    await invoke('pi_stop').catch(() => {});
+    this.state.running = false;
+    this.state.isStreaming = false;
+    try {
+      await invoke('open_terminal', { cwd: this.state.cwd, args: file ? ['--session', file] : [] });
+    } catch (e) {
+      toast(`Couldn't open a terminal: ${e}`, 'error');
+      this.state.handedOff = false;
+      await this.start({ cwd: this.state.cwd, session: file });
+      return;
+    }
+    this.setStatus('In terminal', 'down');
+    this.composer.refresh();
+    const back = () => this.start({ cwd: this.state.cwd, session: file });
+    this.transcript.clear();
+    this.transcript.el.append(h('div.handoff',
+      h('span', { html: ICONS.terminal }),
+      h('h2', 'This session is open in the terminal'),
+      h('p', hint ? `${hint} Type /gui in the terminal to bring it back, or use the button below once you've closed it.` : "Keep going in the terminal. Type /gui there to come back, or click below once you've closed it."),
+      h('div.row',
+        h('button.btn', { on: { click: () => invoke('open_terminal', { cwd: this.state.cwd, args: file ? ['--session', file] : [] }).catch((e) => toast(String(e), 'error')) } }, 'Open terminal again'),
+        h('button.btn.primary', { on: { click: back } }, 'Bring it back here'))));
+  }
+
+  openTerminal(args, { handoff = false } = {}) {
+    if (handoff) return this.handoff();
+    return invoke('open_terminal', { cwd: this.state.cwd, args }).catch((e) => toast(String(e), 'error'));
+  }
+
+  async cycleModel() {
+    try {
+      const r = await this.pi.send({ type: 'cycle_model' });
+      if (!r) { toast('Only one model available. Configure more with /scoped-models.', 'info'); return; }
+      if (this.settings.activeRoute) await this.activateRoute('', { silent: true });
+      this.homeKey = keyOf(r.model);
+      this.setModelState(r.model);
+      if (r.thinkingLevel) this.setThinkingState(r.thinkingLevel);
+      toast(`Model: ${r.model?.name || r.model?.id}`, 'info', { timeout: 1500 });
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async cycleThinking() {
+    try {
+      const r = await this.pi.send({ type: 'cycle_thinking_level' });
+      if (!r) { toast("This model doesn't support thinking levels.", 'info', { timeout: 2000 }); return; }
+      this.setThinkingState(r.level);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  // ================================================================ settings
+  applySettings(s) {
+    setSubscriptionProviders(s.subscriptionProviders || ['anthropic', 'openai', 'openai-codex']);
+    const theme = s.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : (s.theme || 'dark');
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.setProperty('--fs', `${s.fontSize || 14}px`);
+    document.body.classList.toggle('hide-thinking', s.showThinking === false);
+    document.body.classList.toggle('sb-hidden', s.sidebarOpen === false);
+    this.transcript?.setExpandAll(!!s.expandTools);
+  }
+
+  async updateSettings(partial) {
+    const merged = { ...this.settings, ...partial };
+    try {
+      const piPath = await invoke('save_settings', { settings: merged });
+      this.launch.piPath = piPath;
+    } catch (e) { toast(`Couldn't save settings: ${e}`, 'error'); }
+    this.settings = merged;
+    this.applySettings(merged);
+    this.renderRoutingButton?.();
+  }
+
+  // ================================================================ chrome & keys
+  #bindChrome() {
+    const on = (id, fn) => document.getElementById(id).addEventListener('click', fn);
+    on('btn-new', () => this.newSession());
+    on('btn-folder', () => this.openFolder());
+    on('cwd-chip', () => this.openFolder());
+    on('btn-settings', () => openSettings(this));
+    on('btn-terminal', () => (this.term ? this.term.term?.focus() : this.launcher.show()));
+    on('btn-brain', () => this.brain.show());
+    on('btn-private', () => this.private.toggle());
+    on('btn-lock', () => this.private.lock());
+    on('routing-chip', () => openRouting(this));
+    on('btn-tree', () => showTree(this));
+    on('btn-palette', () => { this.composer.setText('/', true); this.composer.input.dispatchEvent(new Event('input')); });
+    on('model-chip', () => pickModel(this));
+    on('thinking-chip', () => pickThinking(this));
+    on('session-title', () => this.#rename());
+    on('sb-collapse', () => this.updateSettings({ sidebarOpen: false }));
+    on('sb-open', () => this.updateSettings({ sidebarOpen: true }));
+    matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (this.settings.theme === 'system') this.applySettings(this.settings); });
+  }
+
+  async #rename() {
+    const name = await inputDialog({ title: 'Rename session', value: this.state.sessionName || '', placeholder: 'Session name', okLabel: 'Rename' });
+    if (name == null) return;
+    try {
+      await this.pi.send({ type: 'set_session_name', name: name.trim() });
+      this.state.sessionName = name.trim() || null;
+      this.updateTitle();
+      this.sidebar.refreshSoon(200);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  #bindKeys() {
+    document.addEventListener('keydown', (e) => {
+      if (topModal()) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      const run = (fn) => { e.preventDefault(); fn(); };
+      if (mod && !e.shiftKey && k === 'k') return run(() => { this.composer.setText('/', true); this.composer.input.dispatchEvent(new Event('input')); });
+      if (mod && !e.shiftKey && k === 'n') return run(() => this.newSession());
+      if (mod && !e.shiftKey && k === 'r') return run(() => pickSession(this));
+      if (mod && !e.shiftKey && k === 'l') return run(() => pickModel(this));
+      if (mod && !e.shiftKey && k === 'p') return run(() => this.cycleModel());
+      if (mod && !e.shiftKey && k === 't') return run(() => this.updateSettings({ showThinking: this.settings.showThinking === false }));
+      if (mod && !e.shiftKey && k === 'o') return run(() => this.updateSettings({ expandTools: !this.settings.expandTools }));
+      if (mod && !e.shiftKey && k === 'j') return run(() => this.progress.toggle());
+      if (mod && !e.shiftKey && k === 'g') return run(() => this.brain.show());
+      if (mod && !e.shiftKey && k === 'b') return run(() => this.updateSettings({ sidebarOpen: this.settings.sidebarOpen === false }));
+      if (mod && e.shiftKey && k === 'o') return run(() => this.openFolder());
+      if (mod && e.shiftKey && k === 'l' && this.isPrivate) return run(() => this.private.lock());
+      if (mod && e.key === ',') return run(() => openSettings(this));
+      if (mod && e.key === 'End') return run(() => this.transcript.scrollToEnd(true));
+      if (e.key === 'Escape' && this.state.isStreaming && document.activeElement !== this.composer.input) return run(() => this.abort());
+      // Type anywhere to focus the composer.
+      if (!mod && !e.altKey && e.key.length === 1 && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) {
+        this.composer.focus();
+      }
+    });
+  }
+}
+
+function firstUserText(messages) {
+  for (const m of messages || []) {
+    if (m.role !== 'user') continue;
+    const t = typeof m.content === 'string' ? m.content : (m.content || []).find((b) => b.type === 'text')?.text;
+    if (t) { const s = t.replace(/\s+/g, ' ').trim(); return s.length > 70 ? s.slice(0, 67) + '…' : s; }
+  }
+  return null;
+}
+
+const app = new App();
+window.piApp = app;
+app.init().catch((e) => {
+  console.error(e);
+  document.getElementById('transcript').append(h('div.handoff', h('h2', 'Pi failed to start'), h('p', String(e?.message || e))));
+});

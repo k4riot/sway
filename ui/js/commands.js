@@ -1,0 +1,439 @@
+// Slash commands. pi's built-in TUI commands aren't available over RPC, so each one is
+// implemented here on top of RPC calls; TUI-only flows (/login, /mcp, …) hand the session to
+// a real terminal. Extension commands, prompt templates and skills come from `get_commands`.
+
+import { invoke } from './bridge.js';
+import { h, ICONS, picker, modal, confirmDialog, inputDialog, toast, copyText, relTime, fmtTokens, fmtCost, baseName, esc } from './ui.js';
+
+/** @type {{name:string,args?:string,desc:string,run:(app:any,arg:string)=>any,terminal?:boolean,keywords?:string}[]} */
+export const BUILTINS = [
+  // models & settings
+  { name: 'model', args: '[provider/model]', desc: 'Select a model', run: (app, a) => (a ? setModelByName(app, a) : pickModel(app)) },
+  { name: 'route', args: '[name|off|new]', desc: 'Auto-route between models (like OmniRoute)', keywords: 'omniroute combo auto fallback', run: (app, a) => routeCommand(app, a) },
+  { name: 'brain', args: '[obsidian|dream]', desc: 'Pi Brain memory graph (manage lessons)', keywords: 'memory obsidian vault lessons graph', run: (app, a) => (a === 'obsidian' ? invoke('open_in_obsidian', { id: null }).catch((e) => toast(String(e), 'error')) : a === 'dream' ? app.brain.dream() : app.brain.show()) },
+  { name: 'routing', desc: 'Routing & models: failover, auto routes, model order, custom models', keywords: 'failover route models providers order', run: (app) => import('./routing.js').then((m) => m.openRouting(app)) },
+  { name: 'failover', args: '[on|off]', desc: 'Auto failover: backup models for limits, errors and refusals', keywords: 'fallback reroute limit refusal backup', run: (app, a) => (a === 'on' || a === 'off' ? app.updateSettings({ failover: { ...app.failoverCfg(), enabled: a === 'on' } }).then(() => toast(`Auto failover ${a}`, 'info')) : editFailover(app)) },
+  { name: 'thinking', args: '[level]', desc: 'Set the thinking level', run: (app, a) => (a ? setThinking(app, a) : pickThinking(app)) },
+  { name: 'settings', desc: 'Open settings', run: (app) => openSettings(app) },
+  { name: 'scoped-models', desc: 'Configure models used for cycling (terminal)', terminal: true, run: (app) => app.handoff('Run /scoped-models there.') },
+  { name: 'login', args: '[provider]', desc: 'Add provider authentication (opens terminal)', terminal: true, run: (app, a) => app.openTerminal(['auth', 'login', ...(a ? [a] : [])], { handoff: false }) },
+  { name: 'logout', desc: 'Remove provider authentication (terminal)', terminal: true, run: (app) => app.handoff('Run /logout there.') },
+  { name: 'llama', desc: 'Manage llama.cpp router models (terminal)', terminal: true, run: (app) => app.handoff('Run /llama there.') },
+  // sessions
+  { name: 'new', desc: 'Start a new session', run: (app) => app.newSession() },
+  { name: 'resume', desc: 'Resume another session', run: (app) => pickSession(app) },
+  { name: 'name', args: '[name]', desc: 'Set the session name', run: (app, a) => renameSession(app, a) },
+  { name: 'session', desc: 'Session info and statistics', run: (app) => showSessionInfo(app) },
+  { name: 'tree', desc: 'Browse the session tree', run: (app) => showTree(app) },
+  { name: 'fork', desc: 'New session from an earlier message', run: (app) => pickFork(app) },
+  { name: 'clone', desc: 'Duplicate the session at this point', run: (app) => cloneSession(app) },
+  { name: 'compact', args: '[instructions]', desc: 'Compact the context', run: (app, a) => app.compact(a) },
+  { name: 'import', args: '[path]', desc: 'Open a session .jsonl file', run: (app, a) => importSession(app, a) },
+  // export & share
+  { name: 'copy', desc: 'Copy the last assistant message', run: (app) => copyLast(app) },
+  { name: 'export', args: '[path]', desc: 'Export the session as HTML or JSONL', run: (app, a) => exportSession(app, a) },
+  { name: 'share', desc: 'Upload and get a viewer link (terminal)', terminal: true, run: (app) => app.handoff('Run /share there.') },
+  { name: 'bug', args: '[description]', desc: 'Prepare a bug report (terminal)', terminal: true, run: (app) => app.handoff('Run /bug there.') },
+  // runtime & project
+  { name: 'trust', desc: 'Save a project trust decision (terminal)', terminal: true, run: (app) => app.handoff('Run /trust there.') },
+  { name: 'mcp', desc: 'Manage MCP servers (terminal)', terminal: true, run: (app) => app.handoff('Run /mcp there.') },
+  { name: 'reload', desc: 'Reload extensions, skills, templates, context files', run: (app) => app.reload() },
+  { name: 'hotkeys', desc: 'Keyboard shortcuts', run: () => showHotkeys() },
+  { name: 'changelog', desc: 'Show changelog (terminal)', terminal: true, run: (app) => app.handoff('Run /changelog there.') },
+  { name: 'quit', desc: 'Quit Pi', run: () => invoke('quit_app') },
+  // app-only
+  { name: 'terminal', desc: 'Continue this session in the terminal', keywords: 'tui console cli', run: (app) => app.handoff() },
+  { name: 'gui', desc: 'You are in the GUI (use /gui from terminal pi to come here)', run: () => toast("You're already in the desktop app. Type /gui in terminal pi to move a session here.", 'info') },
+  { name: 'folder', args: '[path]', desc: 'Open a project folder', keywords: 'cd project open', run: (app, a) => app.openFolder(a) },
+  { name: 'progress', desc: 'Show progress & files used', keywords: 'plan steps files', run: (app) => app.progress.toggle(true) },
+  { name: 'theme', args: '[dark|light|system]', desc: 'Switch theme', run: (app, a) => app.updateSettings({ theme: ['dark', 'light', 'system'].includes(a) ? a : (app.settings.theme === 'dark' ? 'light' : 'dark') }) },
+  { name: 'stop', desc: 'Stop the current run (Esc)', run: (app) => app.abort() },
+  { name: 'retry', desc: 'Resend your last message', run: (app) => app.retryLast() },
+];
+
+export function findBuiltin(name) {
+  return BUILTINS.find((c) => c.name === name);
+}
+
+/** All commands for the palette: built-ins + discovered (extensions, templates, skills). */
+export function allCommands(app) {
+  const builtinNames = new Set(BUILTINS.map((b) => b.name));
+  const discovered = (app.state.commands || [])
+    .filter((c) => !builtinNames.has(c.name))
+    .map((c) => ({
+      name: c.name,
+      desc: c.description || '',
+      source: c.source,
+      scope: c.sourceInfo?.scope,
+    }));
+  return [...BUILTINS.map((b) => ({ ...b, source: 'builtin' })), ...discovered];
+}
+
+// ------------------------------------------------------------------ models
+export { pickModel } from './models.js';
+import { pickModel, editRoute, editFailover } from './models.js';
+
+async function setModel(app, provider, modelId) {
+  const models = await app.getModels();
+  const m = models.find((x) => x.provider === provider && x.id === modelId);
+  if (m) return app.chooseModel(m);
+  try {
+    const r = await app.pi.send({ type: 'set_model', provider, modelId });
+    await app.activateRoute('', { silent: true });
+    app.setModelState(r);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function routeCommand(app, arg) {
+  const a = (arg || '').trim();
+  const routes = app.settings.routes || [];
+  if (!a) return pickModel(app);
+  if (a === 'off') return app.activateRoute('');
+  if (a === 'new') return editRoute(app, null);
+  const r = routes.find((x) => x.name.toLowerCase() === a.toLowerCase()) || routes.find((x) => x.name.toLowerCase().includes(a.toLowerCase()));
+  if (r) return app.activateRoute(r.id);
+  toast(`No route named "${a}".`, 'warning');
+}
+
+async function setModelByName(app, arg) {
+  const [p, ...rest] = arg.split('/');
+  if (rest.length) return setModel(app, p, rest.join('/'));
+  const models = await app.getModels();
+  const q = arg.toLowerCase();
+  const hit = models.find((m) => m.id.toLowerCase() === q) || models.find((m) => m.id.toLowerCase().includes(q) || (m.name || '').toLowerCase().includes(q));
+  if (hit) return setModel(app, hit.provider, hit.id);
+  toast(`No model matches "${arg}"`, 'warning');
+  return pickModel(app);
+}
+
+export async function pickThinking(app) {
+  let levels = ['off'];
+  try { levels = (await app.pi.send({ type: 'get_available_thinking_levels' }))?.levels || levels; } catch { /* keep */ }
+  const desc = { off: 'No extended reasoning', minimal: 'Fastest reasoning', low: 'Light reasoning', medium: 'Balanced', high: 'Deep reasoning', xhigh: 'Very deep', max: 'Maximum effort' };
+  await picker({
+    title: 'Thinking level', subtitle: levels.length === 1 ? 'This model has no reasoning levels' : 'Shift+Tab cycles levels',
+    items: levels.map((l) => ({ id: l, title: l, sub: desc[l] || '', current: l === app.state.thinkingLevel })),
+    onPick: (it) => setThinking(app, it.id),
+  });
+}
+
+async function setThinking(app, level) {
+  try {
+    await app.pi.send({ type: 'set_thinking_level', level });
+    app.setThinkingState(level);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ------------------------------------------------------------------ sessions
+export async function pickSession(app) {
+  let sessions = [];
+  try { sessions = await invoke('list_sessions'); } catch (e) { toast(String(e), 'error'); return; }
+  const cwd = (app.state.cwd || '').toLowerCase();
+  const items = sessions.map((s) => ({
+    id: s.path,
+    title: s.name || s.title || '(empty session)',
+    sub: s.cwd,
+    side: `${relTime(s.modifiedMs)} · ${s.messageCount} msg`,
+    group: s.cwd.toLowerCase() === cwd ? 'This folder' : 'Other folders',
+    current: s.path === app.state.sessionFile,
+    keywords: s.id,
+    data: s,
+  }));
+  items.sort((a, b) => (a.group === b.group ? 0 : a.group === 'This folder' ? -1 : 1));
+  await picker({
+    title: 'Resume session', wide: true, items, placeholder: 'Search sessions by name, message or folder…',
+    emptyText: 'No saved sessions yet',
+    onPick: (it) => app.openSession(it.data.path, it.data.cwd),
+  });
+}
+
+async function renameSession(app, name) {
+  if (!name) {
+    name = await inputDialog({ title: 'Rename session', value: app.state.sessionName || '', placeholder: 'Session name', okLabel: 'Rename' });
+    if (name == null) return;
+  }
+  try {
+    await app.pi.send({ type: 'set_session_name', name: name.trim() });
+    app.state.sessionName = name.trim();
+    app.updateTitle();
+    app.sidebar.refreshSoon();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+export async function showSessionInfo(app) {
+  let st, stats;
+  try {
+    [st, stats] = await Promise.all([app.pi.send({ type: 'get_state' }), app.pi.send({ type: 'get_session_stats' })]);
+  } catch (e) { toast(e.message, 'error'); return; }
+  const t = stats?.tokens || {};
+  const ctx = stats?.contextUsage;
+  const rows = [
+    ['Name', st?.sessionName || '—'],
+    ['Session ID', stats?.sessionId || st?.sessionId || '—'],
+    ['File', stats?.sessionFile || st?.sessionFile || 'not saved'],
+    ['Folder', app.state.cwd],
+    ['Model', st?.model ? `${st.model.provider}/${st.model.id}` : '—'],
+    ['Thinking', st?.thinkingLevel || 'off'],
+    ['Messages', `${stats?.userMessages ?? 0} user · ${stats?.assistantMessages ?? 0} assistant · ${stats?.toolCalls ?? 0} tool calls`],
+    ['Context', ctx ? `${ctx.tokens != null ? fmtTokens(ctx.tokens) : '?'} / ${fmtTokens(ctx.contextWindow)}${ctx.percent != null ? ` (${Math.round(ctx.percent)}%)` : ''}` : '—'],
+    ['Auto-compaction', st?.autoCompactionEnabled ? 'on' : 'off'],
+    ['Steering / follow-up', `${st?.steeringMode} / ${st?.followUpMode}`],
+  ];
+  const usage = h('table.rt',
+    h('thead', h('tr', h('th', 'Tokens'), h('th.r', 'Input'), h('th.r', 'Output'), h('th.r', 'Cache read'), h('th.r', 'Cache write'), h('th.r', 'Cost'))),
+    h('tbody', h('tr', h('td', 'Session total'), h('td.r', fmtTokens(t.input)), h('td.r', fmtTokens(t.output)), h('td.r', fmtTokens(t.cacheRead)), h('td.r', fmtTokens(t.cacheWrite)), h('td.r', fmtCost(stats?.cost ?? 0)))));
+  const body = h('div.modal-body',
+    h('dl.kv', rows.flatMap(([k, v]) => [h('dt', k), h('dd', String(v))])),
+    h('div', { style: { marginTop: '18px' } }, h('div.table-wrap', usage)));
+  const file = stats?.sessionFile || st?.sessionFile;
+  modal({
+    title: 'Session', body, wide: true,
+    footer: [
+      file ? h('button.btn', { on: { click: () => invoke('reveal_path', { path: file }) } }, 'Show file') : null,
+      h('button.btn.primary', { on: { click: (e) => e.target.closest('.backdrop').querySelector('.modal-head .icon-btn').click() } }, 'Close'),
+    ],
+  });
+}
+
+export async function showTree(app) {
+  let data;
+  try { data = await app.pi.send({ type: 'get_tree' }); } catch (e) { toast(e.message, 'error'); return; }
+  const roots = data?.tree || [];
+  const leaf = data?.leafId;
+  const onPath = new Set();
+  (function mark(nodes) {
+    for (const n of nodes) {
+      if (n.entry?.id === leaf || mark(n.children || [])) { onPath.add(n.entry?.id); return true; }
+    }
+    return false;
+  })(roots);
+
+  const describe = (e) => {
+    if (e.type === 'message') {
+      const m = e.message || {};
+      const text = typeof m.content === 'string' ? m.content
+        : (m.content || []).map((c) => c.type === 'text' ? c.text : c.type === 'toolCall' ? `⚙ ${c.name}` : c.type === 'thinking' ? '' : `[${c.type}]`).filter(Boolean).join(' ');
+      return { role: m.role === 'toolResult' ? 'tool' : m.role, text: m.role === 'toolResult' ? `${m.toolName} result` : text };
+    }
+    if (e.type === 'compaction') return { role: 'compact', text: 'Context compacted' };
+    if (e.type === 'branch_summary') return { role: 'branch', text: 'Branch summary' };
+    if (e.type === 'session_info') return { role: 'name', text: e.name || '(cleared)' };
+    if (e.type === 'model_change') return { role: 'model', text: `${e.provider}/${e.modelId}` };
+    if (e.type === 'thinking_level_change') return { role: 'think', text: e.thinkingLevel };
+    return { role: e.type, text: e.label || '' };
+  };
+  const hideRoles = new Set(['tool']);
+  function nodeEl(n) {
+    const e = n.entry || {};
+    const d = describe(e);
+    const kids = (n.children || []).map(nodeEl).filter(Boolean);
+    if (hideRoles.has(d.role) && kids.length <= 1) return kids[0] || null;
+    const row = h('div.tree-node' + (onPath.has(e.id) ? '.on-path' : '') + (e.id === leaf ? '.leaf' : ''),
+      h('span.tn-role.' + d.role, d.role), h('span.tn-text', { title: d.text }, (d.text || '').replace(/\s+/g, ' ').slice(0, 200) || '—'),
+      n.label ? h('span.cap', n.label) : null,
+      d.role === 'user' ? h('span.tn-actions', h('button.btn.sm', { on: { click: () => { m.close(); forkFrom(app, e.id); } } }, 'Fork here')) : null);
+    if (kids.length > 1) return h('div', row, h('div.tree-children', kids));
+    return h('div', row, kids);
+  }
+  const body = h('div.modal-body.tree', roots.length ? roots.map(nodeEl) : h('div.pal-empty', 'This session is empty.'));
+  const m = modal({ title: 'Session tree', subtitle: 'Bold = current position. Fork from any of your messages to branch off.', body, wide: true });
+}
+
+export async function pickFork(app) {
+  let msgs;
+  try { msgs = (await app.pi.send({ type: 'get_fork_messages' }))?.messages || []; } catch (e) { toast(e.message, 'error'); return; }
+  if (!msgs.length) { toast('No earlier messages to fork from.', 'info'); return; }
+  await picker({
+    title: 'Fork from message', subtitle: 'Starts a new session from the chosen message; its text goes back into the editor.', wide: true,
+    items: msgs.slice().reverse().map((m) => ({ id: m.entryId, title: (m.text || '').replace(/\s+/g, ' ').slice(0, 200) })),
+    onPick: (it) => forkFrom(app, it.id),
+  });
+}
+
+async function forkFrom(app, entryId) {
+  try {
+    const r = await app.pi.send({ type: 'fork', entryId });
+    if (r?.cancelled) { toast('Fork was cancelled by an extension.', 'info'); return; }
+    await app.afterSessionChange();
+    if (r?.text) app.composer.setText(r.text, false);
+    toast('Forked into a new session.', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function cloneSession(app) {
+  try {
+    const r = await app.pi.send({ type: 'clone' });
+    if (r?.cancelled) { toast('Clone was cancelled by an extension.', 'info'); return; }
+    await app.afterSessionChange();
+    toast('Session cloned.', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function importSession(app, path) {
+  if (!path) path = await invoke('pick_session_file', { start: app.launch?.sessionsDir || null });
+  if (!path) return;
+  app.openSession(path, null);
+}
+
+// ------------------------------------------------------------------ export
+async function copyLast(app) {
+  try {
+    const r = await app.pi.send({ type: 'get_last_assistant_text' });
+    if (!r?.text) { toast('No assistant message yet.', 'info'); return; }
+    await copyText(r.text);
+    toast('Copied the last response.', 'success', { timeout: 2000 });
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function exportSession(app, path) {
+  const file = app.state.sessionFile;
+  let target = path?.trim();
+  if (!target) {
+    const choice = await picker({
+      title: 'Export session',
+      items: [
+        { id: 'html', title: 'HTML page', sub: 'A self-contained, shareable transcript' },
+        { id: 'jsonl', title: 'JSONL session file', sub: 'Exact copy that pi can import', data: null },
+      ],
+    });
+    if (!choice) return;
+    const base = (app.state.sessionName || 'pi-session').replace(/[^\w.-]+/g, '-');
+    target = await invoke('save_file_dialog', { defaultName: `${base}.${choice.id}`, extension: choice.id });
+    if (!target) return;
+  }
+  try {
+    if (/\.jsonl$/i.test(target)) {
+      if (!file) { toast('This session is not saved to disk yet.', 'warning'); return; }
+      await invoke('copy_file', { from: file, to: target });
+    } else {
+      const r = await app.pi.send({ type: 'export_html', outputPath: target });
+      target = r?.path || target;
+    }
+    toast(`Exported to ${target}`, 'success', { actions: [{ label: 'Open', run: () => invoke('open_path', { path: target }) }, { label: 'Show in folder', run: () => invoke('reveal_path', { path: target }) }] });
+  } catch (e) { toast(`Export failed: ${e.message || e}`, 'error'); }
+}
+
+// ------------------------------------------------------------------ settings
+export function openSettings(app) {
+  const s = { ...app.settings };
+  const st = app.state;
+  const sw = (checked, onChange) => {
+    const input = h('input', { type: 'checkbox' });
+    input.checked = !!checked;
+    input.addEventListener('change', () => onChange(input.checked));
+    return h('label.switch', input, h('span'));
+  };
+  const seg = (options, value, onChange) => {
+    const box = h('div.seg');
+    for (const [v, label] of options) {
+      const b = h('button' + (v === value ? '.on' : ''), { on: { click: () => { box.querySelectorAll('button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); onChange(v); } } }, label);
+      box.append(b);
+    }
+    return box;
+  };
+  const row = (label, help, control) => h('div.toggle-row', h('div', h('div.t-label', label), help ? h('div.t-help', help) : null), control);
+
+  const piPath = h('input', { type: 'text', placeholder: app.launch?.piPath || 'auto-detect', spellcheck: 'false' });
+  piPath.value = s.piPath || '';
+  const piArgs = h('input', { type: 'text', placeholder: 'e.g. --provider anthropic --model claude-sonnet-4-5', spellcheck: 'false' });
+  piArgs.value = (s.piArgs || []).join(' ');
+  const frames = h('input', { type: 'number', min: '0', max: '24' });
+  frames.value = s.videoFrames ?? 6;
+  const fontSize = h('input', { type: 'number', min: '11', max: '20' });
+  fontSize.value = s.fontSize ?? 14;
+
+  const runtime = h('div',
+    h('div.settings-sec', 'Agent (this session)'),
+    row('Steering mode', 'How messages typed while pi works are delivered', seg([['one-at-a-time', 'One at a time'], ['all', 'All']], st.steeringMode, (v) => app.pi.send({ type: 'set_steering_mode', mode: v }).then(() => { st.steeringMode = v; }))),
+    row('Follow-up mode', 'Messages queued with Alt+Enter', seg([['one-at-a-time', 'One at a time'], ['all', 'All']], st.followUpMode, (v) => app.pi.send({ type: 'set_follow_up_mode', mode: v }).then(() => { st.followUpMode = v; }))),
+    row('Auto-compaction', 'Summarize old context when the window fills up', sw(st.autoCompaction, (v) => app.pi.send({ type: 'set_auto_compaction', enabled: v }).then(() => { st.autoCompaction = v; }))),
+    row('Auto-retry', 'Retry on overloaded / rate-limit / 5xx errors', sw(st.autoRetry !== false, (v) => app.pi.send({ type: 'set_auto_retry', enabled: v }).then(() => { st.autoRetry = v; }))),
+    row('Auto failover', (() => { const f = app.failoverCfg(); return f.enabled ? (f.models.length ? `On · ${f.models.length} backups · ${f.order === 'best' ? 'best suited' : 'your order'}` : 'On · automatic (next best listed model)') : 'Off'; })(),
+      h('button.btn.sm', { on: { click: () => { m.close(); editFailover(app); } } }, 'Configure…')),
+    row('Model & thinking', `${st.model ? st.model.provider + '/' + st.model.id : 'none'} · ${st.thinkingLevel}`,
+      h('div.row', h('button.btn.sm', { on: { click: () => pickModel(app) } }, 'Model…'), h('button.btn.sm', { on: { click: () => pickThinking(app) } }, 'Thinking…'))),
+  );
+
+  const priv = app.private;
+  const modelChips = () => h('div.pm-chips', (s.privateModels || []).map((k) => h('span.cap', k.split('/').slice(1).join('/') || k)));
+  let chipsBox = null;
+  const privSec = app.isPrivate
+    ? h('div',
+      h('div.settings-sec', 'Private mode'),
+      row('Models', 'Only these are offered in private mode. The first is the default.',
+        h('div.row', (chipsBox = h('div', modelChips())), h('button.btn.sm', {
+          on: {
+            click: async () => {
+              const keys = await priv.pickModels({ initial: s.privateModels || [] });
+              if (!keys) return;
+              s.privateModels = keys;
+              await app.updateSettings({ privateModels: keys });
+              app.modelsCache = null;
+              chipsBox.replaceChildren(modelChips());
+            },
+          },
+        }, 'Change…'))),
+      row('Auto-lock', 'Ask for the PIN again after this long without activity',
+        seg([[0, 'Never'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [60, '1 h']], Number(s.autoLockMinutes ?? 15), (v) => { s.autoLockMinutes = v; })),
+      row('PIN', 'Change the PIN that opens private mode',
+        h('div.row', h('button.btn.sm', { on: { click: () => priv.changePin() } }, 'Change PIN…'), h('button.btn.sm', { on: { click: () => { m.close(); priv.lock(); } } }, 'Lock now'))),
+      h('div.help', { style: { fontSize: '12px', color: 'var(--muted)' } }, `Private data lives in ${priv.status.root || '~/.pi/private'}: its own chats, Pi Brain vault and settings. Normal mode never reads it.`))
+    : h('div',
+      h('div.settings-sec', 'Private mode'),
+      row('Private mode', 'A separate, PIN-locked workspace with its own chats, memory and models',
+        h('button.btn.sm', { on: { click: () => { m.close(); priv.open(); } } }, priv.status.configured ? 'Open…' : 'Set up…')));
+
+  const appSec = h('div',
+    h('div.settings-sec', 'Appearance'),
+    row('Theme', null, seg([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], s.theme, (v) => { s.theme = v; app.applySettings(s); })),
+    row('Show thinking', 'Display reasoning blocks (Ctrl+T)', sw(s.showThinking, (v) => { s.showThinking = v; app.applySettings(s); })),
+    row('Expand tool output', 'Open tool cards by default (Ctrl+O)', sw(s.expandTools, (v) => { s.expandTools = v; app.applySettings(s); })),
+    row('Font size', null, fontSize),
+    h('div.settings-sec', 'Terminal & files'),
+    row('Use Windows Terminal', 'For /terminal hand-off, when wt.exe is installed', sw(s.preferWindowsTerminal, (v) => { s.preferWindowsTerminal = v; })),
+    row('Video frames', 'Frames sampled from attached videos (needs ffmpeg). 0 = send the path only', frames),
+    h('div.settings-sec', 'pi'),
+    h('div.field', h('label', 'pi executable'), piPath, h('div.help', `Leave empty to auto-detect. Detected: ${app.launch?.piPath || 'not found'}`)),
+    h('div.field', h('label', 'Extra pi arguments'), piArgs, h('div.help', 'Added to every pi process the app starts. Takes effect on the next restart (/reload).')),
+    h('div.help', { style: { fontSize: '12px', color: 'var(--muted)' } }, `Sessions: ${app.launch?.sessionsDir || ''} · Sway ${app.launch?.version || ''}`),
+  );
+
+  const m = modal({
+    title: 'Settings', wide: true,
+    body: h('div.modal-body', runtime, privSec, appSec),
+    footer: [
+      h('button.btn', { on: { click: () => m.close() } }, 'Cancel'),
+      h('button.btn.primary', {
+        on: {
+          click: async () => {
+            s.piPath = piPath.value.trim();
+            s.piArgs = piArgs.value.trim() ? piArgs.value.trim().match(/(?:[^\s"]+|"[^"]*")+/g).map((x) => x.replace(/^"|"$/g, '')) : [];
+            s.videoFrames = Math.max(0, Math.min(24, parseInt(frames.value, 10) || 0));
+            s.fontSize = Math.max(11, Math.min(20, parseInt(fontSize.value, 10) || 14));
+            await app.updateSettings(s);
+            app.private.lastActivity = Date.now();
+            m.close();
+          },
+        },
+      }, 'Save'),
+    ],
+    onClose: () => app.applySettings(app.settings),
+  });
+}
+
+export function showHotkeys() {
+  const keys = [
+    ['Send message', 'Enter'], ['New line', 'Shift+Enter'], ['Steer while pi works', 'Enter'], ['Queue follow-up', 'Alt+Enter / Ctrl+Q'],
+    ['Restore queued messages', 'Alt+Up'], ['Stop / interrupt', 'Esc'], ['Run shell command', '!command  (!!command = keep out of context)'],
+    ['Command palette', 'Ctrl+K or /'], ['New chat', 'Ctrl+N'], ['Resume session', 'Ctrl+R'], ['Select model', 'Ctrl+L'],
+    ['Cycle model', 'Ctrl+P'], ['Cycle thinking level', 'Shift+Tab'], ['Toggle thinking blocks', 'Ctrl+T'], ['Toggle tool output', 'Ctrl+O'],
+    ['Progress & files', 'Ctrl+J'], ['Toggle sidebar', 'Ctrl+B'], ['Open folder', 'Ctrl+Shift+O'], ['Settings', 'Ctrl+,'],
+    ['Continue in terminal', '/terminal'], ['Previous prompt', 'Up (empty editor)'], ['Jump to latest', 'Ctrl+End'],
+  ];
+  modal({
+    title: 'Keyboard shortcuts',
+    body: h('div.modal-body', h('div.kbd-grid', keys.flatMap(([a, k]) => [h('span', a), h('span', k.split(' / ').map((x, i) => [i ? ' / ' : '', h('kbd', x)]))]))),
+  });
+}
+
+export { esc, ICONS, confirmDialog, baseName };

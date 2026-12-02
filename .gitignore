@@ -1,0 +1,5 @@
+src-tauri/target/
+src-tauri/gen/
+ui/vendor/xterm/
+node_modules/
+*.log

@@ -1,0 +1,654 @@
+// No console window for the GUI in release builds (so `pi app` returns immediately).
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
+
+mod brain;
+mod config;
+mod crypto;
+mod media;
+mod models_cfg;
+mod platform;
+mod private;
+mod pty;
+mod rpc;
+mod sessions;
+mod terminal;
+mod tools;
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+use config::Settings;
+use rpc::PiManager;
+
+struct AppState {
+    pi: PiManager,
+    pty: pty::PtyManager,
+    launch: LaunchArgs,
+    settings: Mutex<Settings>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LaunchArgs {
+    cwd: String,
+    session: Option<String>,
+    resume_latest: bool,
+}
+
+/// `pi-app [app] [DIR] [--cwd DIR] [--session FILE] [-c|--continue]`
+/// The leading `app` is accepted because the `pi` shim forwards `pi app ...` verbatim.
+fn parse_args(settings: &Settings) -> LaunchArgs {
+    let mut args = std::env::args().skip(1).peekable();
+    let mut out = LaunchArgs::default();
+    let mut cwd: Option<PathBuf> = None;
+    if args.peek().map(|a| a == "app").unwrap_or(false) {
+        args.next();
+    }
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--session" | "-s" => out.session = args.next(),
+            "--cwd" | "-C" => cwd = args.next().map(PathBuf::from),
+            "-c" | "--continue" => out.resume_latest = true,
+            other if !other.starts_with('-') && Path::new(other).is_dir() => {
+                cwd = Some(PathBuf::from(other))
+            }
+            _ => {}
+        }
+    }
+    let cwd = cwd
+        .or_else(|| std::env::current_dir().ok().filter(|d| !is_launcher_dir(d)))
+        .or_else(|| {
+            let d = settings.default_cwd.trim();
+            (!d.is_empty() && Path::new(d).is_dir()).then(|| PathBuf::from(d))
+        })
+        .unwrap_or_else(platform::home_dir);
+    let cwd = cwd.canonicalize().unwrap_or(cwd);
+    out.cwd = clean_path(&cwd);
+    out
+}
+
+/// Folders a shortcut or Explorer may start us in that are never a real project.
+fn is_launcher_dir(d: &Path) -> bool {
+    let s = d.to_string_lossy().to_ascii_lowercase();
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_ascii_lowercase()));
+    s.ends_with("\\system32") || s == "/" || exe_dir.as_deref() == Some(s.as_str())
+}
+
+/// Strips the `\\?\` prefix canonicalize() adds on Windows (pi and users expect normal paths).
+fn clean_path(p: &Path) -> String {
+    let s = p.to_string_lossy().into_owned();
+    s.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(s)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LaunchInfo {
+    launch: LaunchArgs,
+    settings: Settings,
+    pi_path: Option<String>,
+    home: String,
+    platform: &'static str,
+    version: &'static str,
+    sessions_dir: String,
+    agent_dir: String,
+    private: private::Status,
+}
+
+#[tauri::command]
+fn get_launch(state: State<'_, AppState>) -> LaunchInfo {
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let mut launch = state.launch.clone();
+    if private::is_private() {
+        // A session named on the command line belongs to normal mode.
+        launch.session = None;
+        launch.resume_latest = false;
+    }
+    LaunchInfo {
+        launch,
+        private: private::status(),
+        pi_path: config::find_pi(&settings).map(|p| clean_path(&p)),
+        settings,
+        home: clean_path(&platform::home_dir()),
+        platform: std::env::consts::OS,
+        version: env!("CARGO_PKG_VERSION"),
+        sessions_dir: clean_path(&sessions::sessions_dir()),
+        agent_dir: clean_path(&platform::pi_agent_dir()),
+    }
+}
+
+#[tauri::command]
+fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Option<String>, String> {
+    config::save(&settings)?;
+    if private::is_private() {
+        private::write_pi_model_scope(&settings.private_models);
+    }
+    let pi = config::find_pi(&settings).map(|p| clean_path(&p));
+    *state.settings.lock().map_err(|_| "state poisoned")? = settings;
+    Ok(pi)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StartOpts {
+    cwd: String,
+    session: Option<String>,
+    #[serde(default)]
+    resume_latest: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StartInfo {
+    gen: u64,
+    pi_path: String,
+    cwd: String,
+    session: Option<String>,
+    note: Option<String>,
+}
+
+#[tauri::command]
+async fn pi_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    opts: StartOpts,
+) -> Result<StartInfo, String> {
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let pi = config::find_pi(&settings).ok_or_else(|| {
+        "Couldn't find pi. Install it (npm i -g @earendil-works/pi-coding-agent) or set its path in Settings.".to_string()
+    })?;
+    let mut cwd = PathBuf::from(&opts.cwd);
+    let mut note = None;
+    let mut session = opts.session.filter(|s| !s.trim().is_empty());
+    if let Some(s) = &session {
+        if Path::new(s).is_file() {
+            // pi resumes a session in its own working directory; match it so tools agree.
+            if let Some(scwd) = sessions::session_cwd(Path::new(s)) {
+                if Path::new(&scwd).is_dir() {
+                    cwd = PathBuf::from(scwd);
+                }
+            }
+        } else {
+            note = Some("That session hasn't been saved yet, so a new one was started.".into());
+            session = None;
+        }
+    }
+    if !cwd.is_dir() {
+        cwd = platform::home_dir();
+        note = Some(format!(
+            "Folder {} not found; using your home folder.",
+            opts.cwd
+        ));
+    }
+
+    private::sync_auth();
+    let mut args: Vec<String> = vec!["--mode".into(), "rpc".into()];
+    if let Some(s) = &session {
+        args.push("--session".into());
+        args.push(s.clone());
+    } else if opts.resume_latest {
+        args.push("--continue".into());
+    }
+    args.extend(
+        settings
+            .pi_args
+            .iter()
+            .filter(|a| !a.trim().is_empty())
+            .cloned(),
+    );
+
+    let gen = state.pi.start(&app, &pi, &args, &cwd)?;
+    Ok(StartInfo {
+        gen,
+        pi_path: clean_path(&pi),
+        cwd: clean_path(&cwd),
+        session,
+        note,
+    })
+}
+
+#[tauri::command]
+fn pi_send(state: State<'_, AppState>, line: String) -> Result<(), String> {
+    state.pi.send(&line)
+}
+
+#[tauri::command]
+async fn pi_stop(state: State<'_, AppState>) -> Result<(), String> {
+    state.pi.stop();
+    Ok(())
+}
+
+#[tauri::command]
+fn pi_gen(state: State<'_, AppState>) -> Option<u64> {
+    state.pi.current_gen()
+}
+
+#[tauri::command]
+async fn list_sessions() -> Result<Vec<sessions::SessionInfo>, String> {
+    Ok(sessions::list())
+}
+
+#[tauri::command]
+fn trash_session(path: String) -> Result<String, String> {
+    sessions::trash(Path::new(&path))
+}
+
+// ------------------------------------------------------------------ private mode
+
+#[tauri::command]
+fn private_status() -> private::Status {
+    private::status()
+}
+
+/// First run: set the PIN and the model list (does not enter private mode).
+#[tauri::command]
+async fn private_setup(pin: String, models: Vec<String>) -> Result<(), String> {
+    private::setup(&pin, &models, &config::load_normal_value())
+}
+
+/// Checks the PIN, then switches the whole backend to private storage. The UI reloads afterwards.
+#[tauri::command]
+async fn private_enter(state: State<'_, AppState>, pin: String) -> Result<(), String> {
+    if private::is_private() {
+        return Ok(());
+    }
+    private::enter(&pin)?;
+    state.pty.kill_all();
+    state.pi.stop();
+    *state.settings.lock().map_err(|_| "state poisoned")? = config::load();
+    Ok(())
+}
+
+/// Re-checks the PIN for the auto-lock screen while already in private mode.
+#[tauri::command]
+async fn private_unlock(pin: String) -> Result<(), String> {
+    private::verify(&pin)
+}
+
+#[tauri::command]
+async fn private_leave(state: State<'_, AppState>) -> Result<(), String> {
+    state.pty.kill_all();
+    state.pi.stop();
+    private::leave();
+    *state.settings.lock().map_err(|_| "state poisoned")? = config::load();
+    Ok(())
+}
+
+#[tauri::command]
+async fn private_change_pin(old_pin: String, new_pin: String) -> Result<(), String> {
+    private::change_pin(&old_pin, &new_pin)
+}
+
+#[tauri::command]
+fn private_reset() -> Result<(), String> {
+    private::reset()
+}
+
+#[tauri::command]
+async fn list_normal_sessions() -> Result<Vec<sessions::SessionInfo>, String> {
+    if !private::is_private() {
+        return Err("Only available in private mode".into());
+    }
+    Ok(sessions::list_normal())
+}
+
+#[tauri::command]
+fn import_session(path: String) -> Result<String, String> {
+    if !private::is_private() {
+        return Err("Only available in private mode".into());
+    }
+    sessions::import_to_private(Path::new(&path))
+}
+
+#[tauri::command]
+async fn prepare_attachments(paths: Vec<String>, video_frames: u32) -> Result<Vec<Value>, String> {
+    Ok(paths
+        .iter()
+        .map(|p| match media::prepare(p, video_frames) {
+            Ok(a) => serde_json::to_value(a)
+                .unwrap_or_else(|e| json!({"kind":"error","path":p,"message":e.to_string()})),
+            Err(e) => json!({"kind": "error", "path": p, "message": e}),
+        })
+        .collect())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PathInfo {
+    path: String,
+    exists: bool,
+    is_dir: bool,
+    size: u64,
+}
+
+#[tauri::command]
+fn path_info(paths: Vec<String>) -> Vec<PathInfo> {
+    paths
+        .into_iter()
+        .map(|p| {
+            let meta = std::fs::metadata(&p).ok();
+            PathInfo {
+                exists: meta.is_some(),
+                is_dir: meta.as_ref().map(|m| m.is_dir()).unwrap_or(false),
+                size: meta.map(|m| m.len()).unwrap_or(0),
+                path: p,
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+async fn pick_files(app: AppHandle) -> Result<Vec<String>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Attach files")
+        .blocking_pick_files();
+    Ok(picked
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|f| f.into_path().ok())
+        .map(|p| clean_path(&p))
+        .collect())
+}
+
+#[tauri::command]
+async fn pick_folder(app: AppHandle, start: Option<String>) -> Result<Option<String>, String> {
+    let mut dialog = app.dialog().file().set_title("Open project folder");
+    if let Some(s) = start.filter(|s| Path::new(s).is_dir()) {
+        dialog = dialog.set_directory(s);
+    }
+    Ok(dialog
+        .blocking_pick_folder()
+        .and_then(|f| f.into_path().ok())
+        .map(|p| clean_path(&p)))
+}
+
+#[tauri::command]
+async fn pick_session_file(
+    app: AppHandle,
+    start: Option<String>,
+) -> Result<Option<String>, String> {
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Open session file")
+        .add_filter("pi session", &["jsonl"]);
+    if let Some(s) = start.filter(|s| Path::new(s).is_dir()) {
+        dialog = dialog.set_directory(s);
+    }
+    Ok(dialog
+        .blocking_pick_file()
+        .and_then(|f| f.into_path().ok())
+        .map(|p| clean_path(&p)))
+}
+
+#[tauri::command]
+async fn save_file_dialog(
+    app: AppHandle,
+    default_name: String,
+    extension: String,
+) -> Result<Option<String>, String> {
+    let ext = extension.trim_start_matches('.').to_string();
+    Ok(app
+        .dialog()
+        .file()
+        .set_title("Save as")
+        .set_file_name(&default_name)
+        .add_filter(ext.to_uppercase(), &[ext.as_str()])
+        .blocking_save_file()
+        .and_then(|f| f.into_path().ok())
+        .map(|p| clean_path(&p)))
+}
+
+#[tauri::command]
+fn copy_file(from: String, to: String) -> Result<(), String> {
+    std::fs::copy(&from, &to)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_path(app: AppHandle, path: String) -> Result<(), String> {
+    app.opener()
+        .open_path(path, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reveal_path(app: AppHandle, path: String) -> Result<(), String> {
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_url(app: AppHandle, url: String) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:")) {
+        return Err("Only web links can be opened".into());
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_terminal(state: State<'_, AppState>, cwd: String, args: Vec<String>) -> Result<(), String> {
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let pi = config::find_pi(&settings).ok_or("Couldn't find pi")?;
+    let dir = if Path::new(&cwd).is_dir() {
+        PathBuf::from(cwd)
+    } else {
+        platform::home_dir()
+    };
+    terminal::open(&pi, &dir, &args, settings.prefer_windows_terminal)
+}
+
+#[tauri::command]
+fn set_window_title(app: AppHandle, title: String) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("main") {
+        w.set_title(&title).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// `shared`: private mode's read-only view of normal mode's vault.
+#[tauri::command]
+async fn brain_graph(shared: Option<bool>) -> Result<brain::Graph, String> {
+    Ok(brain::graph(shared.unwrap_or(false) && private::is_private()))
+}
+
+#[tauri::command]
+fn brain_read(id: String, shared: Option<bool>) -> Result<String, String> {
+    brain::read(&id, shared.unwrap_or(false) && private::is_private())
+}
+
+#[tauri::command]
+fn brain_write(id: String, text: String) -> Result<(), String> {
+    brain::write(&id, &text)
+}
+
+#[tauri::command]
+fn brain_trash(id: String) -> Result<String, String> {
+    brain::trash(&id)
+}
+
+/// Opens the vault (or one note) in Obsidian via its URL scheme.
+#[tauri::command]
+fn open_in_obsidian(app: AppHandle, id: Option<String>) -> Result<(), String> {
+    let root = brain::vault_dir();
+    let target = match id {
+        Some(n) if !n.is_empty() => root.join(format!("{n}.md")),
+        _ => root.join("VAULT-INDEX.md"),
+    };
+    let path = clean_path(&target);
+    let encoded: String = path
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    app.opener()
+        .open_url(format!("obsidian://open?path={encoded}"), None::<&str>)
+        .map_err(|e| format!("Couldn't open Obsidian ({e}). Is it installed?"))
+}
+
+#[tauri::command]
+fn models_config_add(provider: Value, model: Value) -> Result<(), String> {
+    models_cfg::add_model(provider, model)
+}
+
+#[tauri::command]
+fn models_config_read() -> Value {
+    models_cfg::read()
+}
+
+/// Coding CLIs installed on this PC, for the terminal-mode launcher.
+#[tauri::command]
+async fn list_tools(state: State<'_, AppState>) -> Result<Vec<tools::Tool>, String> {
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    Ok(tools::detect(&settings))
+}
+
+/// Starts a tool in an embedded terminal: classic pi (TUI) on the given session by default, or any
+/// detected coding CLI (`tool` = its id) in the working folder.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn pty_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    cwd: String,
+    session: Option<String>,
+    cols: u16,
+    rows: u16,
+    tool: Option<String>,
+) -> Result<u32, String> {
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let dir = if Path::new(&cwd).is_dir() {
+        PathBuf::from(cwd)
+    } else {
+        platform::home_dir()
+    };
+    if let Some(id) = tool.filter(|t| !t.is_empty() && t != "pi") {
+        let exe = tools::resolve(&id, &settings).ok_or_else(|| format!("Couldn't find {id} on this PC"))?;
+        let env = tools::private_env(&id);
+        return state.pty.start(&app, &exe, &[], &dir, cols, rows, &env);
+    }
+    let pi = config::find_pi(&settings).ok_or("Couldn't find pi")?;
+    let mut args: Vec<String> = Vec::new();
+    if let Some(s) = session.filter(|s| Path::new(s).is_file()) {
+        args.push("--session".into());
+        args.push(s);
+    }
+    args.extend(
+        settings
+            .pi_args
+            .iter()
+            .filter(|a| !a.trim().is_empty())
+            .cloned(),
+    );
+    state.pty.start(&app, &pi, &args, &dir, cols, rows, &[])
+}
+
+#[tauri::command]
+fn pty_write(state: State<'_, AppState>, id: u32, data: String) -> Result<(), String> {
+    state.pty.write(id, &data)
+}
+
+#[tauri::command]
+fn pty_resize(state: State<'_, AppState>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
+    state.pty.resize(id, cols, rows)
+}
+
+#[tauri::command]
+fn pty_kill(state: State<'_, AppState>, id: u32) {
+    state.pty.kill(id);
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle, state: State<'_, AppState>) {
+    state.pty.kill_all();
+    state.pi.stop();
+    app.exit(0);
+}
+
+fn main() {
+    let settings = config::load();
+    let launch = parse_args(&settings);
+    let state = AppState {
+        pi: PiManager::new(),
+        pty: pty::PtyManager::new(),
+        launch,
+        settings: Mutex::new(settings),
+    };
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            get_launch,
+            save_settings,
+            pi_start,
+            pi_send,
+            pi_stop,
+            pi_gen,
+            list_sessions,
+            trash_session,
+            private_status,
+            private_setup,
+            private_enter,
+            private_unlock,
+            private_leave,
+            private_change_pin,
+            private_reset,
+            list_normal_sessions,
+            import_session,
+            prepare_attachments,
+            path_info,
+            pick_files,
+            pick_folder,
+            pick_session_file,
+            save_file_dialog,
+            copy_file,
+            open_path,
+            reveal_path,
+            open_url,
+            open_terminal,
+            set_window_title,
+            brain_graph,
+            brain_read,
+            brain_write,
+            brain_trash,
+            open_in_obsidian,
+            models_config_add,
+            models_config_read,
+            pty_start,
+            list_tools,
+            pty_write,
+            pty_resize,
+            pty_kill,
+            quit_app,
+        ])
+        .build(tauri::generate_context!())
+        .expect("failed to start Pi")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<AppState>().pty.kill_all();
+                app.state::<AppState>().pi.stop();
+            }
+        });
+}

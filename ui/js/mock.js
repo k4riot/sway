@@ -1,0 +1,275 @@
+// Mock backend used only when the UI runs outside Tauri (browser dev / automated UI tests).
+// It imitates pi's RPC records closely enough to exercise every renderer.
+
+export function createMock() {
+  const listeners = {};
+  let retryAborted = false;
+  let gen = 0;
+  const cwd = 'C:\\Users\\dev\\Projects\\runtime';
+  const emit = (event, payload) => (listeners[event] || []).forEach((cb) => cb(payload));
+  const out = (rec) => setTimeout(() => emit('pi-line', { gen, line: JSON.stringify(rec) }), 0);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const model = { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', provider: 'anthropic', reasoning: true, input: ['text', 'image'], contextWindow: 1000000, cost: { input: 5, output: 25 } };
+  const messages = [];
+  const R = (id, name, i, o, ctx = 1050000) => ({ id, name, provider: 'radius', reasoning: true, input: ['text', 'image'], contextWindow: ctx, cost: { input: i, output: o } });
+  const MODELS = [R('kimi-k3.1-pro', 'Kimi K3.1 Pro', 2, 10), R('gemini-3.8-flash', 'Gemini 3.8 Flash', 0.75, 3.75), R('gemini-4-argon', 'Gemini 4 Argon', 4, 20), R('gemini-4-hydrogen', 'Gemini 4 Hydrogen', 1.5, 7.5), R('gemini-4-neon', 'Gemini 4 Neon', 3, 15), R('gpt-6.1-terra', 'GPT 6.1 Terra', 1, 5, 272000), R('mistral-large-4', 'Mistral Large 4', 0.7, 2.1), R('cheap', 'Cheap', 0.3, 1.2, 1000000), R('balanced', 'Balanced', 1, 4), R('recursive/flint', 'Flint (free, trains on data)', 0, 0, 262000), { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', provider: 'anthropic', reasoning: true, input: ['text', 'image'], contextWindow: 1000000, cost: { input: 5, output: 25 } }];
+  let current = MODELS[8];
+  let thinking = 'medium';
+
+  const TABLE = `Here's how the laptop profile compares with stock:
+
+| Setting | Stock | Laptop profile |
+|---|---|---|
+| Console profile | Series X | Series S |
+| Console memory budget | 13.5 GiB | 7.59 GiB |
+| Small-memory residency policy | Disabled | Enabled |
+| VRAM target | 85% | 72% |
+| Texture admission threshold | 93% | 80% |
+| Renderer worker threads | 12 | 6 |
+| Emergency cache reclamation threshold | 4 GiB | 8 GiB |
+
+The runtime is up; gameplay FPS hasn't been measured yet.`;
+
+  const PATCH = `--- a/src/residency.rs
++++ b/src/residency.rs
+@@ -40,7 +40,9 @@ impl ResidencyPolicy {
+     pub fn budget(&self) -> u64 {
+-        self.vram_total * 85 / 100
++        let pct = if self.small_memory { 72 } else { 85 };
++        self.vram_total * pct / 100
+     }
+ }`;
+
+  async function stream(prompt) {
+    const user = { role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() };
+    out({ type: 'agent_start' });
+    out({ type: 'message_start', message: user });
+    out({ type: 'message_end', message: user });
+    messages.push(user);
+    await wait(150);
+    const base = { role: 'assistant', api: 'anthropic-messages', provider: 'anthropic', model: model.id, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { total: 0 } }, stopReason: 'pending', content: [] };
+    out({ type: 'message_start', message: base });
+    out({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start', contentIndex: 0 } });
+    for (const w of 'Compare stock vs laptop profile, apply the residency change, verify.'.split(' ')) {
+      out({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: w + ' ' } });
+      await wait(25);
+    }
+    out({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: 0, content: 'Compare stock vs laptop profile, apply the residency change, verify.' } });
+    const steps = [
+      { title: 'Study pi RPC protocol, slash commands, extension UI', status: 'done' },
+      { title: 'Building Rust backend', status: 'active' },
+      { title: 'Build GUI frontend (chat, slash palette, rich output, media)', status: 'pending' },
+      { title: 'Add /gui to terminal pi, pi app shim, desktop launcher, installer', status: 'pending' },
+      { title: 'Verify: syntax checks, protocol cross-check, UI render test', status: 'pending' },
+    ];
+    const calls = [
+      { id: 't0', name: 'progress', arguments: { steps } },
+      { id: 't1', name: 'read', arguments: { path: 'src/residency.rs' } },
+      { id: 't2', name: 'edit', arguments: { path: 'src/residency.rs', edits: [{ oldText: 'x', newText: 'y' }] } },
+      { id: 't3', name: 'bash', arguments: { command: 'cargo test --release residency' } },
+    ];
+    calls.forEach((c, i) => {
+      out({ type: 'message_update', assistantMessageEvent: { type: 'toolcall_start', contentIndex: i + 1, id: c.id, toolName: c.name } });
+      out({ type: 'message_update', assistantMessageEvent: { type: 'toolcall_end', contentIndex: i + 1, toolCall: { type: 'toolCall', ...c } } });
+    });
+    const a1 = { ...base, content: [{ type: 'thinking', thinking: 'Compare stock vs laptop profile, apply the residency change, verify.' }, ...calls.map((c) => ({ type: 'toolCall', ...c }))], stopReason: 'toolUse', usage: { ...base.usage, input: 18234, output: 412, cost: { total: 0.1 } } };
+    out({ type: 'message_end', message: a1 });
+    messages.push(a1);
+    const results = {
+      t0: { content: [{ type: 'text', text: 'Progress updated (1/5 done)' }], details: { steps } },
+      t1: { content: [{ type: 'text', text: 'pub struct ResidencyPolicy {\n    vram_total: u64,\n    small_memory: bool,\n}\n' }] },
+      t2: { content: [{ type: 'text', text: 'Edited src/residency.rs' }], details: { patch: PATCH, diff: PATCH } },
+      t3: { content: [{ type: 'text', text: '   Compiling runtime v0.4.1\n    Finished release in 41.2s\n     Running unittests\ntest residency::small_memory_budget ... ok\ntest residency::stock_budget ... ok\n\ntest result: ok. 2 passed; 0 failed' }] },
+    };
+    for (const c of calls) {
+      out({ type: 'tool_execution_start', toolCallId: c.id, toolName: c.name, args: c.arguments });
+      await wait(c.name === 'bash' ? 500 : 120);
+      if (c.name === 'bash') out({ type: 'tool_execution_update', toolCallId: c.id, toolName: c.name, args: c.arguments, partialResult: { content: [{ type: 'text', text: '   Compiling runtime v0.4.1' }] } });
+      await wait(c.name === 'bash' ? 400 : 60);
+      out({ type: 'tool_execution_end', toolCallId: c.id, toolName: c.name, result: results[c.id], isError: false, durationMs: c.name === 'bash' ? 41200 : 35 });
+      const tr = { role: 'toolResult', toolCallId: c.id, toolName: c.name, ...results[c.id], isError: false, timestamp: Date.now() };
+      out({ type: 'message_start', message: tr });
+      out({ type: 'message_end', message: tr });
+      messages.push(tr);
+    }
+    // second assistant turn: text table + display card
+    out({ type: 'message_start', message: base });
+    out({ type: 'message_update', assistantMessageEvent: { type: 'text_start', contentIndex: 0 } });
+    for (let i = 0; i < TABLE.length; i += 18) {
+      out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: TABLE.slice(i, i + 18) } });
+      await wait(12);
+    }
+    out({ type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: 0, content: TABLE } });
+    const disp = { id: 't4', name: 'display', arguments: { title: 'New runtime', status: { text: 'Running', tone: 'ok' }, fields: [{ label: 'Available RAM', value: '6,074 MiB' }, { label: 'Current stage', value: 'Loading', muted: true }, { label: 'Verified gameplay FPS', value: 'Unmeasured', muted: true }] } };
+    out({ type: 'message_update', assistantMessageEvent: { type: 'toolcall_start', contentIndex: 1, id: 't4', toolName: 'display' } });
+    out({ type: 'message_update', assistantMessageEvent: { type: 'toolcall_end', contentIndex: 1, toolCall: { type: 'toolCall', ...disp } } });
+    const a2 = { ...base, content: [{ type: 'text', text: TABLE }, { type: 'toolCall', ...disp }], stopReason: 'toolUse', usage: { ...base.usage, input: 19120, output: 388, cost: { total: 0.11 } } };
+    out({ type: 'message_end', message: a2 });
+    messages.push(a2);
+    out({ type: 'tool_execution_start', toolCallId: 't4', toolName: 'display', args: disp.arguments });
+    out({ type: 'tool_execution_end', toolCallId: 't4', toolName: 'display', result: { content: [{ type: 'text', text: 'Displayed' }], details: { display: disp.arguments } }, isError: false, durationMs: 2 });
+    out({ type: 'agent_end', messages: [], willRetry: false });
+    out({ type: 'agent_settled', aborted: false });
+  }
+
+  function handle(cmd) {
+    const ok = (data) => out({ id: cmd.id, type: 'response', command: cmd.type, success: true, data });
+    switch (cmd.type) {
+      case 'get_state': return ok({ model: current, thinkingLevel: thinking, isStreaming: false, isCompacting: false, steeringMode: 'one-at-a-time', followUpMode: 'one-at-a-time', sessionFile: `${cwd}\\.pi\\s.jsonl`, sessionId: 'abc123', autoCompactionEnabled: true, messageCount: messages.length, pendingMessageCount: 0 });
+      case 'get_messages': return ok({ messages });
+      case 'get_commands': return ok({ commands: [{ name: 'review', description: 'Review the current diff', source: 'extension', sourceInfo: { scope: 'user' } }, { name: 'fix-tests', description: 'Fix failing tests', source: 'prompt', sourceInfo: { scope: 'project' } }, { name: 'skill:pdf', description: 'Work with PDFs', source: 'skill', sourceInfo: { scope: 'user' } }] });
+      case 'get_available_models': return ok({ models: MODELS });
+      case 'set_model': { current = MODELS.find((m) => m.provider === cmd.provider && m.id === cmd.modelId) || current; return ok(current); }
+      case 'get_available_thinking_levels': return ok({ levels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] });
+      case 'set_thinking_level': thinking = cmd.level; return ok();
+      case 'get_session_stats': return ok({ sessionId: 'abc123', userMessages: 1, assistantMessages: 2, toolCalls: 5, tokens: { input: 37354, output: 800, cacheRead: 120000, cacheWrite: 4000, total: 162154 }, cost: 0.21, contextUsage: { tokens: 39120, contextWindow: 1000000, percent: 3.9 } });
+      case 'prompt': {
+        ok({ disposition: 'started' });
+        if (/\[fail\]/.test(cmd.message) && current.id === 'kimi-k3.1-pro') {
+          const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
+          out({ type: 'agent_start' }); out({ type: 'message_start', message: u }); out({ type: 'message_end', message: u });
+          const a = { role: 'assistant', content: [], model: current.id, provider: 'radius', stopReason: 'error', errorMessage: '429 Usage limit reached for kimi-k3.1-pro, resets in 2 hours', usage: { input: 0, output: 0 } };
+          out({ type: 'message_start', message: { ...a, stopReason: 'pending' } }); out({ type: 'message_end', message: a });
+          out({ type: 'agent_end', messages: [], willRetry: false }); out({ type: 'agent_settled', aborted: false });
+          return;
+        }
+        // [quota]: the free model hits a daily free-request quota; pi starts auto-retrying until aborted.
+        if (/\[quota\]/.test(cmd.message) && current.id === 'recursive/flint') {
+          const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
+          const err = `429: {"message":"You have used today's 100 free requests. They refill at 05:30 IST (00:00 UTC).","type":"rate_limit_error","code":"daily_limit_free"}`;
+          out({ type: 'agent_start' }); out({ type: 'message_start', message: u }); out({ type: 'message_end', message: u });
+          const a = { role: 'assistant', content: [], model: current.id, provider: 'radius', stopReason: 'error', errorMessage: err, usage: { input: 0, output: 0 } };
+          out({ type: 'message_start', message: { ...a, stopReason: 'pending' } }); out({ type: 'message_end', message: a });
+          retryAborted = false;
+          let attempt = 1;
+          const tick = () => {
+            if (retryAborted) { out({ type: 'auto_retry_end', success: false, attempt, finalError: err }); out({ type: 'agent_settled', aborted: true }); return; }
+            if (attempt > 3) { out({ type: 'auto_retry_end', success: false, attempt, finalError: err }); out({ type: 'agent_settled', aborted: false }); return; }
+            out({ type: 'auto_retry_start', attempt, maxAttempts: 3, delayMs: 2000, errorMessage: err });
+            attempt++;
+            setTimeout(tick, 400);
+          };
+          setTimeout(tick, 50);
+          return;
+        }
+        if (/\[refuse\]/.test(cmd.message) && current.id === 'gemini-4-neon') {
+          const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
+          const a = { role: 'assistant', content: [{ type: 'text', text: "I'm sorry, but I can't help with that." }], model: current.id, stopReason: 'stop', usage: { input: 10, output: 5 } };
+          out({ type: 'agent_start' }); out({ type: 'message_start', message: u }); out({ type: 'message_end', message: u });
+          out({ type: 'message_start', message: a }); out({ type: 'message_end', message: a }); out({ type: 'agent_settled', aborted: false });
+          return;
+        }
+        if (/^Continue with my previous request|^Another model declined/.test(cmd.message) || /^hi\b/i.test(cmd.message)) {
+          const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
+          const a = { role: 'assistant', content: [{ type: 'text', text: `Answer from **${current.name}**.` }], model: current.id, stopReason: 'stop', usage: { input: 10, output: 5 } };
+          out({ type: 'agent_start' }); out({ type: 'message_start', message: u }); out({ type: 'message_end', message: u });
+          out({ type: 'message_start', message: a }); out({ type: 'message_end', message: a }); out({ type: 'agent_settled', aborted: false });
+          return;
+        }
+        stream(cmd.message);
+        return;
+      }
+      case 'abort_retry': retryAborted = true; return ok();
+      case 'bash': {
+        out({ type: 'bash_execution_update', id: cmd.id, delta: 'On branch main\nnothing to commit, working tree clean\n' });
+        return setTimeout(() => ok({ output: 'On branch main', exitCode: 0, cancelled: false, truncated: false }), 300);
+      }
+      default: return ok(null);
+    }
+  }
+
+  const mp = {
+    lock: () => { try { return JSON.parse(localStorage.getItem('mock.private') || 'null'); } catch { return null; } },
+    save: (l) => localStorage.setItem('mock.private', JSON.stringify(l)),
+    active: () => sessionStorage.getItem('mock.private.active') === '1',
+    settings: () => { try { return JSON.parse(localStorage.getItem(sessionStorage.getItem('mock.private.active') === '1' ? 'mock.settings.private' : 'mock.settings') || '{}'); } catch { return {}; } },
+    status() {
+      const l = mp.lock();
+      const failed = l?.failed || 0;
+      return { configured: !!l, active: mp.active(), lockedForMs: Math.max(0, (l?.until || 0) - Date.now()), failed, triesLeft: Math.max(0, 5 - failed), root: 'C:\\Users\\dev\\.pi\\private' };
+    },
+    check(pin) {
+      const l = mp.lock();
+      if (!l) throw String("Private mode hasn't been set up yet.");
+      if ((l.until || 0) > Date.now()) throw String(`Too many wrong PINs. Try again in ${Math.ceil((l.until - Date.now()) / 1000)}s.`);
+      if (pin === l.pin) { mp.save({ ...l, failed: 0, until: 0 }); return; }
+      l.failed = (l.failed || 0) + 1;
+      if (l.failed >= 5) l.until = Date.now() + 30000;
+      mp.save(l);
+      throw String(l.failed >= 5 ? 'Wrong PIN. Locked for 30s.' : `Wrong PIN. ${5 - l.failed} tries left before a lockout.`);
+    },
+  };
+  return {
+    listen(event, cb) { (listeners[event] ||= []).push(cb); return () => {}; },
+    async invoke(cmd, args) {
+      switch (cmd) {
+        case 'get_launch': {
+          const base = { theme: 'dark', videoFrames: 6, showThinking: true, expandTools: false, fontSize: 14, sidebarOpen: true, preferWindowsTerminal: true, piArgs: [], piPath: '' };
+          const saved = mp.settings();
+          return { launch: { cwd, session: null, resumeLatest: false }, private: mp.status(), settings: { ...base, ...saved }, piPath: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\pi.cmd', home: 'C:\\Users\\dev', platform: 'windows', version: '0.1.0', sessionsDir: 'C:\\Users\\dev\\.pi\\agent\\sessions', agentDir: 'C:\\Users\\dev\\.pi\\agent' };
+        }
+        // Private mode (PIN in localStorage, active flag in sessionStorage so it survives the reload).
+        case 'private_status': return mp.status();
+        case 'private_setup': mp.save({ pin: args.pin, failed: 0 }); localStorage.setItem('mock.settings.private', JSON.stringify({ privateModels: args.models, autoLockMinutes: 15 })); return null;
+        case 'private_enter': mp.check(args.pin); sessionStorage.setItem('mock.private.active', '1'); return null;
+        case 'private_unlock': mp.check(args.pin); return null;
+        case 'private_leave': sessionStorage.removeItem('mock.private.active'); return null;
+        case 'private_change_pin': mp.check(args.oldPin); mp.save({ ...mp.lock(), pin: args.newPin }); return null;
+        case 'private_reset': localStorage.removeItem('mock.private'); localStorage.removeItem('mock.settings.private'); return null;
+        case 'list_tools': return [
+          { id: 'pi', name: 'pi', maker: 'Earendil', path: 'C:\\Users\\dev\\.pi\\agent\\bin\\pi.cmd', privateIsolated: true, custom: false },
+          { id: 'codex', name: 'Codex CLI', maker: 'OpenAI', path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', privateIsolated: true, custom: false },
+          { id: 'claude', name: 'Claude Code', maker: 'Anthropic', path: 'claude.exe', privateIsolated: true, custom: false },
+          { id: 'opencode', name: 'OpenCode', maker: 'SST', path: 'opencode.exe', privateIsolated: true, custom: false },
+          { id: 'gemini', name: 'Gemini CLI', maker: 'Google', path: 'gemini.cmd', privateIsolated: false, custom: false },
+          { id: 'copilot', name: 'Copilot CLI', maker: 'GitHub', path: 'copilot.cmd', privateIsolated: false, custom: false },
+          { id: 'custom:0', name: 'aichat', maker: 'Custom', path: 'aichat.exe', privateIsolated: false, custom: true },
+        ];
+        case 'list_normal_sessions': return [
+          { path: 'n1.jsonl', id: 'n1', cwd, name: null, title: 'Refactor the router cooldowns', modifiedMs: Date.now() - 3600e3, size: 1, messageCount: 12 },
+          { path: 'n2.jsonl', id: 'n2', cwd: 'C:\\Users\\dev\\Projects\\pi-app', name: 'Release checklist', title: 'Release', modifiedMs: Date.now() - 86400e3, size: 1, messageCount: 20 },
+        ];
+        case 'import_session': return 'private-' + args.path;
+        case 'pi_start': gen++; return { gen, piPath: 'pi.cmd', cwd, session: null, note: null };
+        case 'pi_send': handle(JSON.parse(args.line)); return null;
+        case 'list_sessions': if (mp.active()) return [{ path: 'p1.jsonl', id: 'p1', cwd, name: null, title: 'Private: plan the surprise trip', modifiedMs: Date.now() - 120000, size: 1, messageCount: 4 }];
+          return [
+          { path: `${cwd}\\.pi\\s.jsonl`, id: 'abc123', cwd, name: 'Laptop profile tuning', title: 'Compare profiles', modifiedMs: Date.now() - 60000, size: 1, messageCount: 8 },
+          { path: 'b.jsonl', id: 'b', cwd, name: null, title: 'Fix D3D12 fence stall on resize', modifiedMs: Date.now() - 3600e3 * 5, size: 1, messageCount: 31 },
+          { path: 'c.jsonl', id: 'c', cwd: 'C:\\Users\\dev\\Projects\\pi-app', name: null, title: 'Build the desktop launcher', modifiedMs: Date.now() - 86400e3 * 2, size: 1, messageCount: 54 },
+        ];
+        case 'save_settings': localStorage.setItem(mp.active() ? 'mock.settings.private' : 'mock.settings', JSON.stringify(args.settings)); return 'pi.cmd';
+        case 'brain_graph': return mockGraph();
+        case 'brain_read': return mockNote(args.id);
+        case 'brain_write': return null;
+        case 'brain_trash': return 'trash';
+        case 'models_config_add': return null;
+        case 'prepare_attachments': return args.paths.map((p) => ({ kind: 'file', name: p, path: p, size: 1234 }));
+        default: return null;
+      }
+    },
+  };
+}
+
+function mockGraph() {
+  const n = (id, kind, extra = {}) => ({ id, title: id.split('/').pop(), folder: id.includes('/') ? id.split('/')[0] : '', kind, status: '', scope: '', score: 0, uses: 0, size: 100, modifiedMs: Date.now() - Math.random() * 9e8, ...extra });
+  const nodes = [n('VAULT-INDEX', 'index'), n('Brain/Brain', 'procedural'), n('Brain/Policies', 'procedural'), n('Brain/Collective-Wisdom', 'team'), n('Brain/Blackboard', 'team'),
+    n('Projects/runtime', 'project'), n('Projects/pi-app', 'project'), n('Domains/ui', 'domain'), n('Domains/tables', 'domain'), n('Domains/rust', 'domain'), n('Domains/build', 'domain'),
+    n('Agents/kimi-k3.1-pro', 'agent'), n('Agents/gemini-4-neon', 'agent'), n('Episodes/2026-12-01', 'episode')];
+  const L = [['Align numeric table columns', 'ui tables runtime', 3, 'collective'], ['Use tabular numbers in status cards', 'ui pi-app', 1], ['Run cmd for cargo in PS 5.1', 'build pi-app', 2], ['Semicolon after if-let MutexGuard', 'rust pi-app', 1], ['Right pane must not overlap composer', 'ui pi-app', 0], ['Prefer ConPTY polling for exit', 'rust pi-app', 0]];
+  const links = [];
+  for (const id of ['Brain/Brain', 'Brain/Policies', 'Brain/Collective-Wisdom', 'Brain/Blackboard', 'Projects/runtime', 'Projects/pi-app', 'Domains/ui', 'Domains/tables', 'Domains/rust', 'Domains/build', 'Agents/kimi-k3.1-pro', 'Agents/gemini-4-neon']) links.push({ s: 'VAULT-INDEX', t: id });
+  L.forEach(([t, tags, score, scope], i) => {
+    const id = `Lessons/L-2026120${i}-${t.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    nodes.push(n(id, 'lesson', { title: t, score, scope: scope || 'private', status: 'active' }));
+    for (const tg of tags.split(' ')) links.push({ s: id, t: tg === 'runtime' || tg === 'pi-app' ? `Projects/${tg}` : `Domains/${tg}` });
+    links.push({ s: id, t: i % 2 ? 'Agents/kimi-k3.1-pro' : 'Agents/gemini-4-neon' }, { s: id, t: 'Episodes/2026-12-01' }, { s: id, t: 'VAULT-INDEX' });
+    if (scope) links.push({ s: 'Brain/Collective-Wisdom', t: id }, { s: 'Brain/Policies', t: id });
+  });
+  return { vault: 'C:\\Users\\dev\\Documents\\Pi Brain', exists: true, nodes, links };
+}
+
+function mockNote(id) {
+  if (id.startsWith('Lessons/')) return `---\nid: ${id.split('/')[1]}\ntype: lesson\nstatus: active\nscope: collective\nscore: 3\nhelpful: 2\nuses: 5\nproject: runtime\nagent: kimi-k3.1-pro\nversion: 3\n---\n# Align numeric table columns\n\n## What went wrong\nNumbers were left aligned and hard to compare.\n\n## How it was improved\nRight-aligned numeric columns; kept the label column left.\n\n## Rule for next time\n> For comparison tables right-align numeric columns and keep the first column left\n\n## Links\n- Project: [[Projects/runtime]]\n- Domain: [[Domains/tables]]\n- Hub: [[VAULT-INDEX]]\n`;
+  return `# ${id.split('/').pop()}\n\nHub: [[VAULT-INDEX]]\n`;
+}
