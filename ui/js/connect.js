@@ -358,6 +358,19 @@ export function manageAccounts(app, { provider, name, kind }) {
   return new Promise((resolve) => {
     const list = h('div.ac-list');
     const addBox = h('div.ac-add');
+    const modeBox = h('div.ac-mode');
+    const renderMode = () => {
+      const rot = { ...(app.settings.accountRotation || {}) };
+      const cur = rot[provider] === 'cycle' ? 'cycle' : 'failover';
+      const opt = (id, title, sub) => h('button.ac-opt' + (cur === id ? '.on' : ''), { type: 'button', on: { click: async () => {
+        rot[provider] = id;
+        await app.updateSettings({ accountRotation: rot });
+        renderMode();
+      } } }, h('b', title), h('span', sub));
+      modeBox.replaceChildren(
+        opt('failover', 'Switch on limits', 'Stay on one account; move to the next when it hits a limit or runs out'),
+        opt('cycle', 'Auto-cycle', 'Take turns: each new prompt uses the next account, spreading usage evenly'));
+    };
     let waiting = false;
     const render = async () => {
       await app.refreshAccounts();
@@ -383,9 +396,24 @@ export function manageAccounts(app, { provider, name, kind }) {
           } } }) : null);
       }));
       renderAdd();
+      renderMode();
+    };
+    const keyAdder = (title) => {
+      const label = h('input', { type: 'text', placeholder: 'Name (optional)', spellcheck: 'false', style: { maxWidth: '150px' } });
+      const key = h('input', { type: 'password', placeholder: 'Paste another API key', spellcheck: 'false', autocomplete: 'off' });
+      const add = h('button.btn.sm.primary', { on: { click: async () => {
+        if (!key.value.trim()) { key.focus(); return; }
+        try { await invoke('accounts_add_key', { provider, label: label.value, key: key.value }); toast('API key added as an account.', 'success'); render(); } catch (e) { toast(String(e), 'error'); }
+      } } }, 'Add key');
+      key.addEventListener('keydown', (e) => { if (e.key === 'Enter') add.click(); });
+      return [h('div.ac-add-title', title), h('div.cx-row', label, key, add)];
     };
     const renderAdd = () => {
       if (kind === 'api_key') {
+        addBox.replaceChildren(...keyAdder('Add another API key'));
+        return;
+      }
+      if (false) {
         const label = h('input', { type: 'text', placeholder: 'Name (optional)', spellcheck: 'false', style: { maxWidth: '150px' } });
         const key = h('input', { type: 'password', placeholder: 'Paste another API key', spellcheck: 'false', autocomplete: 'off' });
         const add = h('button.btn.sm.primary', { on: { click: async () => {
@@ -402,7 +430,9 @@ export function manageAccounts(app, { provider, name, kind }) {
             waiting = true;
             app.openTerminal(['auth', 'login', provider], { handoff: false });
             renderAdd();
-          } } }, `Sign in with another ${name} account`));
+          } } }, `Sign in with another ${name} account`),
+          h('div.ac-or', 'or'),
+          ...keyAdder('Add an API key for this provider'));
       } else {
         addBox.replaceChildren(h('div.ac-add-title', 'Waiting for the sign-in…'),
           h('p.ac-help', 'Finish signing in with the other account in the terminal window (use a private browser window if it signs you in automatically), then press Done.'),
@@ -418,8 +448,8 @@ export function manageAccounts(app, { provider, name, kind }) {
     };
     const m = modal({
       title: `${name} accounts`,
-      subtitle: 'When the account in use hits a rate limit, a daily quota or runs out of credit, Sway switches to the next one and continues the same task.',
-      body: h('div.modal-body.ac-body', list, addBox),
+      subtitle: 'Accounts and API keys for this provider. If the one in use hits a rate limit, a daily quota or runs out of credit, Sway switches to the next and continues the same task.',
+      body: h('div.modal-body.ac-body', modeBox, list, addBox),
       footer: [h('button.btn.primary', { on: { click: () => m.close() } }, 'Done')],
       onClose: async () => { if (waiting) await invoke('accounts_end_add', { provider }).catch(() => {}); resolve(); },
     });

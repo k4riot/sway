@@ -414,6 +414,12 @@ class App {
     const route = this.effectiveRoute();
     if (!route) return;
     const ctx = { message, images, contextTokens: this.ctxTokens };
+    // Auto-cycle: providers set to take turns move to their next usable account for each new prompt.
+    const prov = this.state.model?.provider;
+    if (prov && (this.settings.accountRotation || {})[prov] === 'cycle' && this.failoverCfg().accounts) {
+      const next = this.#spareAccount(prov);
+      if (next) await this.#switchAccount(prov, next);
+    }
     // A provider whose account in use is still out of quota but that has a fresh one: switch now.
     for (const p of this.accounts || []) {
       const active = p.accounts.find((a) => a.active);

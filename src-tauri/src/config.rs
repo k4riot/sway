@@ -51,6 +51,8 @@ pub struct Settings {
     pub model_instructions: std::collections::BTreeMap<String, String>,
     /// Plugins installed from the Plugins directory (name -> what was added), for "Installed" badges.
     pub installed_plugins: serde_json::Value,
+    /// Per provider: "failover" (switch accounts on limits) or "cycle" (take turns every prompt).
+    pub account_rotation: serde_json::Value,
 }
 
 impl Default for Settings {
@@ -82,6 +84,7 @@ impl Default for Settings {
             setup_done: false,
             model_instructions: Default::default(),
             installed_plugins: serde_json::Value::Object(Default::default()),
+            account_rotation: serde_json::Value::Object(Default::default()),
         }
     }
 }
