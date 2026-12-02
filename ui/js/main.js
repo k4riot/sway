@@ -527,17 +527,23 @@ class App {
   async #brainRoute(message, images, ctx) {
     const brain = this.brainModel();
     const cands = this.brainCandidates(ctx);
-    if (!brain || !cands.length) return false;
+    if (!brain) return false;
+    const brainWorks = keyOf(brain) === LOCAL_FALLBACK || (this.modelsCache?.all || []).some((m) => keyOf(m) === keyOf(brain));
+    if (!cands.length && !brainWorks) return false;
     this.lb.busy = 'picking';
     this.setStatus('Brain is picking a model…', 'busy');
     this.live.onBrain('reading the task, picking a model');
-    const res = await brainPick(brain, cands, { ...ctx, current: keyOf(this.state.model) });
+    // Nothing else can take the work (all out, or none connected): the brain does it itself.
+    const res = cands.length ? await brainPick(brain, cands, { ...ctx, current: keyOf(this.state.model), allowSelf: true }) : { order: [brain], why: 'no other model is available, so the brain does it itself' };
     this.lb.busy = '';
     const order = res?.order?.length ? res.order : rankBest(cands, ctx).slice(0, 1);
-    const why = res ? res.why || 'best fit for the task' : 'brain unavailable · best suited by size and price';
+    const self = keyOf(order[0]) === keyOf(brain);
+    const why = res ? res.why || (self ? 'simple enough to answer here' : 'best fit for the task') : 'brain unavailable · best suited by size and price';
     const rest = rankBest(cands.filter((m) => !order.includes(m)), ctx);
-    const local = (this.modelsCache?.all || []).find((m) => keyOf(m) === LOCAL_FALLBACK);
-    const chain = [...order, ...rest, ...(local ? [local] : [])];
+    // The brain itself (and the unlimited local model) are always the last stop.
+    const tail = [brain, (this.modelsCache?.all || []).find((m) => keyOf(m) === LOCAL_FALLBACK)].filter(Boolean);
+    const chain = [];
+    for (const m of [...order, ...rest, ...tail]) if (!chain.some((c) => keyOf(c) === keyOf(m))) chain.push(m);
     const pick = chain[0];
     const route = { id: '__brain', brain: true, name: 'Local brain', strategy: 'priority', main: keyOf(pick), models: chain.map(keyOf) };
     this.routeRun = { route, tried: new Set([keyOf(pick)]), triedAccounts: new Set(), accountSwitches: 0, attempts: 0, ctx, redos: 0, brain: true };
@@ -547,7 +553,7 @@ class App {
       try {
         const r = await this.pi.send({ type: 'set_model', provider: pick.provider, modelId: pick.id });
         this.setModelState(r || pick);
-        this.transcript.routeNote(`Brain → ${pick.name || pick.id}`, why);
+        this.transcript.routeNote(self ? 'Brain is answering this one itself' : `Brain → ${pick.name || pick.id}`, why);
       } catch (e) { toast(`Brain: ${e.message}`, 'warning'); }
     } else {
       this.live.onBrain(`kept ${pick.name || pick.id} · ${why}`);

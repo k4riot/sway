@@ -281,8 +281,9 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
           await new Promise((r) => setTimeout(r, 600));
           window.__brainCalls = (window.__brainCalls || 0) + 1;
           if (/router/.test(args.system)) {
-            const lines = args.user.split('\n').filter((l) => /^\d+\. /.test(l));
+            const lines = args.user.split('\n').filter((l) => /^[1-9]\d*\. /.test(l));
             const find = (re) => lines.findIndex((l) => re.test(l)) + 1;
+            if (/Task: (hi|hello|thanks)\b/i.test(args.user)) return JSON.stringify({ order: [0, find(/Flint/)], why: 'a greeting, nothing to hand off' });
             const hard = /refactor|fix|debug|implement|tests/i.test(args.user);
             const order = hard ? [find(/Claude Opus/), find(/Kimi/), find(/Balanced/)] : [find(/Flint/), find(/Cheap/)];
             return JSON.stringify({ order: order.filter((n) => n > 0), why: hard ? 'multi-file debugging needs the strongest model' : 'quick question, a free model is enough' });

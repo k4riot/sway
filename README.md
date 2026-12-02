@@ -191,7 +191,8 @@ Settings → Providers or `/providers`):
   **Switch on limits** (stay on one, move on when it's out) or **Auto-cycle** (take turns every prompt).
 - **Local brain**: press **Make it the brain** and the local model routes the work: for every task it picks the
   best of your models (subscriptions and free first, the strongest for hard work), moves to its next pick on
-  limits or errors, and checks the result, handing poor work to another model to fix.
+  limits or errors, and checks the result, handing poor work to another model to fix. Super simple things it answers
+  itself, and when no other model can work it does the job.
 - **Never run out**: under Local models, Sway reads your GPU, video memory and RAM and recommends the best
   uncensored (abliterated) model that fits, from a 2B up to Qwen 3.6 35B. One click installs Ollama, downloads
   it and registers it as `sway-local`, the final stop in failover.

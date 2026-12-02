@@ -8,7 +8,8 @@ All notable changes to Sway. The newest changes are at the top.
 - **Local brain**. Your local model can now run the show: it reads each task and hands it to the best of
   your models (subscriptions and free first, the strongest for hard work), with ranked backups for limits and
   errors. After the work it checks the result, and if it falls short the next best model takes over and fixes
-  it. It only sees a short summary of the task, so it answers in a second or two. Turn it on with
+  it. It answers super simple things itself (greetings, quick facts, one-liners) and takes over the work when no
+  other model can. It only sees a short summary of the task, so it decides in a second or two. Turn it on with
   **Make it the brain** in Providers → Local models, or in Routing → Failover → Local brain.
 - **Live view** (`/live` or the header button). A terminal-style map of what the agent is doing right now:
   the lead model, Sway's router decisions (model picks, failovers, account switches), live tool lanes for

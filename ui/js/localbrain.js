@@ -9,9 +9,12 @@ import { isSubscription } from './modelui.js';
 
 export const BRAIN_DEFAULT = 'ollama/sway-local';
 
-const PICK_SYSTEM = `You are the router ("brain") of a coding app. You never do the task yourself.
+const PICK_SYSTEM = `You are the router ("brain") of a coding app, a small model running on the user's PC.
 Given a task and a numbered list of AI models, choose which models should do it, best first.
-Judge by what the task needs:
+Model 0 is you. Pick 0 first ONLY for super simple tasks you can surely answer well in a few lines:
+greetings, thanks, yes/no, a one-word or one-line reply, a quick fact or definition, simple math.
+Never pick 0 first for code changes, debugging, files, tools, research or anything multi-step.
+Judge the rest by what the task needs:
 - hard work (architecture, debugging, multi-file code, security, long reasoning): the strongest models (Opus, GPT-5, Gemini Pro, large reasoning models, coder models)
 - quick or simple tasks (questions, small edits, renames, formatting, chat): fast, cheap or free models are fine
 - images attached: only models marked vision
@@ -63,7 +66,7 @@ function ollamaName(model) { return model.id; }
  */
 export async function brainPick(brain, candidates, ctx) {
   if (!brain || candidates.length === 0) return null;
-  if (candidates.length === 1) return { order: candidates, why: 'only model available' };
+  if (candidates.length === 1 && !ctx.allowSelf) return { order: candidates, why: 'only model available' };
   const list = candidates.slice(0, 24);
   const task = String(ctx.message || '').replace(/\s+/g, ' ').trim().slice(0, 1600);
   const user = [
@@ -72,6 +75,7 @@ export async function brainPick(brain, candidates, ctx) {
     ctx.contextTokens ? `Conversation so far: about ${Math.round(ctx.contextTokens / 1000)}k tokens (a model needs a bigger context than this)` : '',
     '',
     'Models:',
+    `0. You, the local brain [on this PC, free, fast, only for super simple tasks${keyOf(brain) === ctx.current ? ', in use' : ''}]`,
     ...list.map((m, i) => describe(m, i, ctx.current)),
   ].filter((l) => l !== '').join('\n');
   let text;
@@ -82,7 +86,7 @@ export async function brainPick(brain, candidates, ctx) {
   const nums = Array.isArray(j?.order) ? j.order : Number.isFinite(+j?.pick) ? [j.pick] : [];
   const picked = [];
   for (const n of nums) {
-    const m = list[Number(n) - 1];
+    const m = Number(n) === 0 ? brain : list[Number(n) - 1];
     if (m && !picked.includes(m)) picked.push(m);
   }
   if (!picked.length) return null;
