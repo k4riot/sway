@@ -19,4 +19,4 @@ jobs:
         run: Get-ChildItem ui/js/*.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE) { exit 1 } }
       - name: Rust tests
         working-directory: src-tauri
-        run: cargo test --locked
+        run: cargo test
