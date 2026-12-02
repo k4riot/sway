@@ -36,6 +36,23 @@ const GATEWAYS = [
   { id: 'outrun', name: 'Outrun', sub: 'Claude, GPT, Gemini, Grok and open models · prepaid', base: 'https://api.outrun.to/v1', url: 'https://outrun.to/api-keys' },
 ];
 
+/**
+ * The best uncensored local model for a PC, by video memory (then RAM). Mixture-of-experts picks
+ * only run a few billion parameters per token, so they're fast and light for how smart they are.
+ */
+export function recommendLocal(hw) {
+  const v = hw?.vramGb || 0;
+  const ram = hw?.ramGb || 0;
+  if (v >= 22) return { tag: 'huihui_ai/Qwen3.6-abliterated:35b', name: 'Qwen 3.6 35B-A3B Abliterated', size: '24 GB', ctx: 32768, why: 'The smartest uncensored model that fits: strong coding, tools and reasoning, and only 3B parameters active per token, so it stays fast.' };
+  if (v >= 15) return { tag: 'huihui_ai/gemma-4-abliterated:26b-qat', name: 'Gemma 4 26B-A4B Abliterated (QAT)', size: '18 GB', ctx: 32768, why: 'Mixture-of-experts with 4B active per token: near-30B quality at small-model speed, quantization-aware so it loses little at 4-bit.' };
+  if (v >= 10) return { tag: 'huihui_ai/gemma-4-abliterated:latest', name: 'Gemma 4 12B Abliterated', size: '9.6 GB', ctx: 32768, why: 'Fits fully in your video memory for full speed, with a 128K-capable context and image input.' };
+  if (v >= 6) return { tag: 'huihui_ai/qwen3.5-abliterated:9b', name: 'Qwen 3.5 9B Abliterated', size: '≈6 GB', ctx: 16384, why: 'The strongest uncensored model that runs entirely on your GPU, with tool calling for coding.' };
+  if (ram >= 16) return { tag: 'huihui_ai/qwen3.5-abliterated:4b', name: 'Qwen 3.5 4B Abliterated', size: '≈3 GB', ctx: 16384, why: 'Runs on the processor without a big GPU and stays responsive.' };
+  return { tag: 'huihui_ai/qwen3.5-abliterated:2b', name: 'Qwen 3.5 2B Abliterated', size: '≈2 GB', ctx: 8192, why: 'Small enough to run on this PC without slowing it down.' };
+}
+
+export const LOCAL_FALLBACK = 'ollama/sway-local';
+
 const API_TYPES = [
   ['openai-completions', 'OpenAI-compatible (chat completions)'],
   ['openai-responses', 'OpenAI Responses API'],
@@ -74,7 +91,7 @@ export class ConnectView {
         this.section('Sign in with a subscription', 'No API key needed. Opens a short sign-in in a terminal window.', this.subGrid),
         this.section('API keys', 'Paste a key and press Save. Get one from the provider with the ↗ link.', this.keyGrid),
         this.section('Gateways', 'One key, a whole catalogue. Sway loads every model the gateway offers for your key.', this.gwGrid),
-        this.section('Local models', 'Free and private: models running on your own machine.', this.localBox),
+        this.section('Local models', 'Free and private: models running on your own machine.', h('div', this.recBox = h('div.cx-rec'), this.localBox)),
         this.section('Custom provider', 'Any OpenAI-compatible endpoint: a company proxy, a self-hosted server, or a provider not listed above.', this.customForm()),
         h('div.cx-foot',
           h('span.cx-note', h('span', { html: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>' }), 'Keys are saved in pi\'s auth.json in your user folder and only sent to that provider.'),
@@ -86,6 +103,69 @@ export class ConnectView {
     this.el.focus();
     await this.refresh();
     this.scanLocal();
+    this.renderRec();
+  }
+
+  // ---------------------------------------------------------------- unlimited local fallback
+  async renderRec(waiting = false) {
+    const box = this.recBox;
+    if (!box) return;
+    if (!this.hw) {
+      box.replaceChildren(h('div.cx-muted', 'Checking this PC\'s graphics card and memory…'));
+      try { this.hw = await invoke('hardware_info'); } catch { this.hw = {}; }
+    }
+    const hw = this.hw;
+    const rec = recommendLocal(hw);
+    const cur = this.app.settings.localFallback;
+    const active = cur && (this.app.modelsCache?.all || []).some((m) => `${m.provider}/${m.id}` === LOCAL_FALLBACK);
+    const specs = [hw.gpu ? `${hw.gpu}${hw.vramGb ? ` · ${hw.vramGb} GB video memory` : ''}` : 'No dedicated graphics card found', hw.ramGb ? `${hw.ramGb} GB RAM` : ''].filter(Boolean).join(' · ');
+    const head = h('div.cx-rec-head',
+      h('div.cx-rec-ico', { html: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h4v4H7zM15 10h2M15 14h2"/></svg>' }),
+      h('div', h('div.cx-rec-title', active ? 'Unlimited fallback is on' : 'Never run out: an unlimited model on your PC'), h('div.cx-sub', specs)),
+      active ? h('span.pill.ok', 'Active') : null);
+    const model = h('div.cx-rec-model',
+      h('div', h('b', active ? cur.name : rec.name), h('span.cx-muted', ` · ${active ? 'running locally' : rec.size + ' download'} · uncensored · free forever`)),
+      h('div.cx-sub', active ? 'When every account and model is out of quota or credit, Sway finishes the task on this model. It only uses your PC while it works, and unloads after a few idle minutes.' : rec.why));
+    let actions;
+    if (active) {
+      actions = h('div.cx-actions', h('button.btn.sm', { on: { click: () => this.setupLocal(rec) } }, rec.tag === cur.tag ? 'Reinstall' : `Switch to ${rec.name}`));
+    } else if (waiting) {
+      actions = h('div.cx-actions',
+        h('span.cx-muted', 'Downloading in the console window. When it says Done: '),
+        h('button.btn.sm.primary', { on: { click: () => this.finishLocal(rec) } }, 'Check again'));
+    } else {
+      actions = h('div.cx-actions', h('button.btn.sm.primary', { on: { click: () => this.setupLocal(rec) } }, hw.ollama ? `Download ${rec.name}` : 'Install Ollama and the model'));
+    }
+    box.replaceChildren(h('div.cx-card.cx-rec-card' + (active ? '.on' : ''), head, model, actions));
+  }
+
+  async setupLocal(rec) {
+    try {
+      await invoke('local_model_setup', { model: rec.tag, ctx: rec.ctx });
+      toast('Setting up your local model in a console window. It can take a few minutes to download.', 'info', { timeout: 8000 });
+      this.renderRec(true);
+    } catch (e) { toast(String(e), 'error'); }
+  }
+
+  /** After the download: register sway-local with pi and make it the last stop of failover. */
+  async finishLocal(rec) {
+    let servers = [];
+    try { servers = await invoke('probe_local_models'); } catch { /* ignore */ }
+    const ollama = servers.find((s) => s.id === 'ollama' && s.running);
+    if (!ollama) { toast('Ollama isn\'t running yet. Start Ollama (or wait for the console to finish), then Check again.', 'warning', { timeout: 7000 }); return; }
+    if (!ollama.models.some((m) => m === 'sway-local' || m.startsWith('sway-local:'))) { toast('The model isn\'t ready yet. Wait for "Done" in the console window.', 'warning'); return; }
+    try {
+      await invoke('models_config_add', {
+        provider: { id: 'ollama', name: 'Ollama', baseUrl: ollama.baseUrl, api: 'openai-completions', apiKey: 'ollama' },
+        model: { id: 'sway-local', name: `${rec.name} (local, unlimited)`, input: ['text'], contextWindow: rec.ctx, maxTokens: 8192, reasoning: false, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+      });
+      await this.app.updateSettings({ localFallback: { tag: rec.tag, name: rec.name, ctx: rec.ctx } });
+      this.changed = true;
+      await this.reloadPi();
+      await this.refresh();
+      this.renderRec();
+      toast(`${rec.name} is your unlimited fallback. Sway uses it whenever everything else is out.`, 'success', { timeout: 6000 });
+    } catch (e) { toast(`Couldn't add the model: ${e}`, 'error'); }
   }
 
   section(title, help, body) {

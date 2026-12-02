@@ -133,6 +133,16 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
           out({ type: 'agent_end', messages: [], willRetry: false }); out({ type: 'agent_settled', aborted: false });
           return;
         }
+        // [credit]: a 402 "needs more available credit" on whatever model is in use (pi doesn't retry these).
+        if (/\[credit\]/.test(cmd.message)) {
+          const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
+          const err = `402: {"message":"This request needs more available credit. Estimated minimum available credit: $0.02; currently available: $0.01. Shorten the conversation, reduce output, or add credit. Cache hits are not guaranteed. [Outrun code: CREDIT_REQUEST_TOO_LARGE]","type":"insufficient_quota","code":"REQUEST_BUDGET_TOO_SMALL"}`;
+          out({ type: 'agent_start' }); out({ type: 'message_start', message: u }); out({ type: 'message_end', message: u });
+          const a = { role: 'assistant', content: [], model: current.id, provider: current.provider, stopReason: 'error', errorMessage: err, usage: { input: 0, output: 0 } };
+          out({ type: 'message_start', message: { ...a, stopReason: 'pending' } }); out({ type: 'message_end', message: a });
+          out({ type: 'agent_end', messages: [], willRetry: false }); out({ type: 'agent_settled', aborted: false });
+          return;
+        }
         // [quota]: the free model hits a daily free-request quota; pi starts auto-retrying until aborted.
         if (/\[quota\]/.test(cmd.message) && current.id === 'recursive/flint') {
           const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
@@ -255,6 +265,8 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'accounts_begin_add': case 'accounts_add_key': case 'accounts_rename': case 'accounts_remove': return null;
         case 'accounts_end_add': return true;
         case 'gateway_connect': case 'gateway_refresh': await new Promise((r) => setTimeout(r, 600)); return { models: 214 };
+        case 'hardware_info': await new Promise((r) => setTimeout(r, 300)); return { gpu: 'NVIDIA GeForce RTX 4070', vramGb: 12, ramGb: 32, ollama: false };
+        case 'local_model_setup': return null;
         case 'graphify_status': {
           const mode = localStorage.getItem('mock.graphify') || 'built';
           const built = mode === 'built';

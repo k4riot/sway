@@ -55,6 +55,8 @@ pub struct Settings {
     pub account_rotation: serde_json::Value,
     /// OpenAI-compatible gateways added in Providers ({ id, name, base }).
     pub custom_gateways: Vec<serde_json::Value>,
+    /// The unlimited local model used when everything else is out ({ tag, name, ctx }).
+    pub local_fallback: serde_json::Value,
 }
 
 impl Default for Settings {
@@ -88,6 +90,7 @@ impl Default for Settings {
             installed_plugins: serde_json::Value::Object(Default::default()),
             account_rotation: serde_json::Value::Object(Default::default()),
             custom_gateways: Vec::new(),
+            local_fallback: serde_json::Value::Null,
         }
     }
 }

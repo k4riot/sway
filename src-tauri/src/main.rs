@@ -731,6 +731,18 @@ async fn gateway_refresh(id: String, name: String, base_url: String) -> Result<p
     providers::gateway_refresh(&id, &name, &base_url)
 }
 
+/// GPU, video memory and RAM, to recommend the best local model for this PC.
+#[tauri::command]
+async fn hardware_info() -> providers::Hardware {
+    providers::hardware()
+}
+
+/// Installs Ollama if needed and downloads a model, in a console window.
+#[tauri::command]
+fn local_model_setup(model: String, ctx: u32) -> Result<(), String> {
+    providers::local_setup(&model, ctx)
+}
+
 /// Local model servers (Ollama, LM Studio, ...) running on this machine.
 #[tauri::command]
 async fn probe_local_models() -> Result<Vec<providers::LocalServer>, String> {
@@ -848,6 +860,8 @@ fn main() {
             accounts_rename,
             accounts_remove,
             gateway_connect,
+            hardware_info,
+            local_model_setup,
             gateway_refresh,
             graphify_install,
             graphify_build,

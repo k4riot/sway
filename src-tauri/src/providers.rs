@@ -327,3 +327,118 @@ mod gateway_tests {
         assert_eq!(bare["contextWindow"], 131072);
     }
 }
+
+// ---------------------------------------------------------------------------------- local fallback
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Hardware {
+    pub gpu: String,
+    /// Dedicated video memory in GB (0 when unknown or integrated only).
+    pub vram_gb: f64,
+    pub ram_gb: f64,
+    pub ollama: bool,
+}
+
+/// GPU, video memory and RAM, to pick the local model that runs best on this PC.
+pub fn hardware() -> Hardware {
+    let mut hw = Hardware::default();
+    // NVIDIA: exact numbers from nvidia-smi.
+    let mut cmd = std::process::Command::new("nvidia-smi");
+    cmd.args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]);
+    platform::hide_console(&mut cmd);
+    if let Ok(out) = cmd.output() {
+        if out.status.success() {
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                let mut parts = line.split(',').map(str::trim);
+                let name = parts.next().unwrap_or("").to_string();
+                let mb: f64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                if mb / 1024.0 > hw.vram_gb {
+                    hw.vram_gb = mb / 1024.0;
+                    hw.gpu = name;
+                }
+            }
+        }
+    }
+    // Any vendor (AMD, Intel Arc) and RAM, from Windows. The registry has the true 64-bit VRAM size.
+    let script = "$ErrorActionPreference='SilentlyContinue'; \
+        $g = Get-ItemProperty 'HKLM:\\SYSTEM\\ControlSet001\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' | Where-Object { $_.'HardwareInformation.qwMemorySize' } | Sort-Object { [int64]$_.'HardwareInformation.qwMemorySize' } -Descending | Select-Object -First 1; \
+        $ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory; \
+        Write-Output ($g.DriverDesc + '|' + [int64]$g.'HardwareInformation.qwMemorySize' + '|' + $ram)";
+    let mut ps = std::process::Command::new("powershell.exe");
+    ps.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    platform::hide_console(&mut ps);
+    if let Ok(out) = ps.output() {
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut parts = text.trim().split('|');
+        let name = parts.next().unwrap_or("").trim().to_string();
+        let vram: f64 = parts.next().and_then(|v| v.trim().parse().ok()).unwrap_or(0.0) / 1073741824.0;
+        let ram: f64 = parts.next().and_then(|v| v.trim().parse().ok()).unwrap_or(0.0) / 1073741824.0;
+        if vram > hw.vram_gb + 0.5 {
+            hw.vram_gb = vram;
+            hw.gpu = name;
+        } else if hw.gpu.is_empty() {
+            hw.gpu = name;
+        }
+        hw.ram_gb = ram;
+    }
+    hw.vram_gb = (hw.vram_gb * 10.0).round() / 10.0;
+    hw.ram_gb = hw.ram_gb.round();
+    hw.ollama = platform::which("ollama", &|_| false).is_some()
+        || std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Programs").join("Ollama").join("ollama.exe").is_file()).unwrap_or(false);
+    hw
+}
+
+fn valid_model_tag(tag: &str) -> bool {
+    !tag.is_empty() && tag.len() <= 120 && tag.chars().all(|c| c.is_ascii_alphanumeric() || "_./:-".contains(c))
+}
+
+/// Opens a console that installs Ollama if needed (winget asks you to accept its terms) and
+/// downloads the chosen model. Ollama unloads models after a few idle minutes, so the fallback
+/// costs nothing while it isn't being used.
+pub fn local_setup(model: &str, ctx: u32) -> Result<(), String> {
+    let ctx = ctx.clamp(4096, 131072);
+    if !valid_model_tag(model) {
+        return Err("Invalid model name".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let script = format!(
+            r#"$Host.UI.RawUI.WindowTitle = 'Sway - local model'
+Write-Host ''
+Write-Host '  Setting up your unlimited local model: {model}' -ForegroundColor Cyan
+Write-Host ''
+$o = (Get-Command ollama -ErrorAction SilentlyContinue).Source
+if (-not $o -and (Test-Path "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe")) {{ $o = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" }}
+if (-not $o) {{
+  Write-Host 'Installing Ollama (runs models on your PC)...' -ForegroundColor Yellow
+  winget install --id Ollama.Ollama -e
+  $o = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
+}}
+if (-not (Test-Path $o) -and -not (Get-Command ollama -ErrorAction SilentlyContinue)) {{ Write-Host 'Ollama did not install. Get it from https://ollama.com/download and run this again.' -ForegroundColor Red; return }}
+try {{ Invoke-WebRequest -UseBasicParsing http://127.0.0.1:11434/api/tags -TimeoutSec 2 | Out-Null }} catch {{ Start-Process $o -ArgumentList 'serve' -WindowStyle Hidden; Start-Sleep 3 }}
+Write-Host '> ollama pull {model}' -ForegroundColor DarkGray
+& $o pull {model}
+if ($LASTEXITCODE -ne 0) {{ Write-Host 'The download failed. Check your connection and run it again.' -ForegroundColor Red; return }}
+# A copy with a context window big enough for coding (Ollama's default is too small for pi).
+$mf = Join-Path $env:TEMP 'sway-local.Modelfile'
+Set-Content -Path $mf -Value "FROM {model}`nPARAMETER num_ctx {ctx}" -Encoding ascii
+Write-Host '> ollama create sway-local' -ForegroundColor DarkGray
+& $o create sway-local -f $mf
+Write-Host ''
+Write-Host '  Done. Close this window and press "Check again" in Sway.' -ForegroundColor Green
+"#
+        );
+        std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", &script])
+            .creation_flags(platform::CREATE_NEW_CONSOLE)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Couldn't open a console: {e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        Err(format!("Run: ollama pull {model}"))
+    }
+}

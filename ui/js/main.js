@@ -341,7 +341,8 @@ class App {
     if (route) return route;
     const cfg = this.failoverCfg();
     if (!cfg.enabled || !this.homeKey) return null;
-    const backups = cfg.models.length ? cfg.models : this.pickerModels().map(keyOf);
+    // The unlimited local model is never an ordinary backup: it is the last stop (see overflowModels).
+    const backups = (cfg.models.length ? cfg.models : this.pickerModels().map(keyOf)).filter((k) => !this.settings.localFallback || k !== 'ollama/sway-local');
     const models = [this.homeKey, ...backups.filter((k) => k !== this.homeKey)];
     if (models.length < 2 && !cfg.overflow) return null; // with overflow, your other connected models are the backups
     return { id: '__failover', implicit: true, auto: !cfg.models.length, name: 'Auto failover', strategy: 'priority', main: this.homeKey, models };
@@ -392,9 +393,12 @@ class App {
     const f = this.settings.failover && typeof this.settings.failover === 'object' ? this.settings.failover : {};
     if (f.overflow === false) return [];
     const all = this.modelsCache?.all || [];
-    const listed = all.filter(isListed);
-    const rest = this.settings.showAllModels || this.isPrivate ? all.filter((m) => !isListed(m)) : [];
-    return [...rankBest(listed, ctx), ...rankBest(rest, ctx)];
+    // The unlimited local model is always the very last stop, after every cloud option.
+    const local = this.settings.localFallback ? all.find((m) => keyOf(m) === 'ollama/sway-local') : null;
+    const cloud = all.filter((m) => m !== local);
+    const listed = cloud.filter(isListed);
+    const rest = this.settings.showAllModels || this.isPrivate ? cloud.filter((m) => !isListed(m)) : [];
+    return [...rankBest(listed, ctx), ...rankBest(rest, ctx), ...(local ? [local] : [])];
   }
 
   /** Human time until a benched model is back ("in ~4m", "at 7:00 PM"). */
