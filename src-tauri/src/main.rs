@@ -12,6 +12,7 @@ mod models_cfg;
 mod platform;
 mod plugins;
 mod graphify;
+mod accounts;
 mod private;
 mod providers;
 mod pty;
@@ -682,6 +683,54 @@ fn auth_remove(provider: String) -> Result<(), String> {
     providers::remove(&provider)
 }
 
+// ------------------------------------------------------------------ accounts (several per provider)
+
+#[tauri::command]
+fn accounts_list() -> Vec<accounts::ProviderAccounts> {
+    accounts::list()
+}
+
+#[tauri::command]
+fn accounts_begin_add(provider: String) -> Result<(), String> {
+    accounts::begin_add(&provider)
+}
+
+#[tauri::command]
+fn accounts_end_add(provider: String) -> Result<bool, String> {
+    accounts::end_add(&provider)
+}
+
+#[tauri::command]
+fn accounts_add_key(provider: String, label: String, key: String) -> Result<(), String> {
+    accounts::add_key(&provider, &label, &key)
+}
+
+#[tauri::command]
+fn accounts_activate(provider: String, id: String) -> Result<String, String> {
+    accounts::activate(&provider, &id)
+}
+
+#[tauri::command]
+fn accounts_rename(provider: String, id: String, label: String) -> Result<(), String> {
+    accounts::rename(&provider, &id, &label)
+}
+
+#[tauri::command]
+fn accounts_remove(provider: String, id: String) -> Result<(), String> {
+    accounts::remove(&provider, &id)
+}
+
+/// Connects an OpenAI-compatible gateway (MagmaRouter, Outrun...) with its live model list.
+#[tauri::command]
+async fn gateway_connect(id: String, name: String, base_url: String, key: String) -> Result<providers::GatewayResult, String> {
+    providers::gateway_connect(&id, &name, &base_url, &key)
+}
+
+#[tauri::command]
+async fn gateway_refresh(id: String, name: String, base_url: String) -> Result<providers::GatewayResult, String> {
+    providers::gateway_refresh(&id, &name, &base_url)
+}
+
 /// Local model servers (Ollama, LM Studio, ...) running on this machine.
 #[tauri::command]
 async fn probe_local_models() -> Result<Vec<providers::LocalServer>, String> {
@@ -791,6 +840,15 @@ fn main() {
             mcp_inventory,
             plugin_catalog,
             graphify_status,
+            accounts_list,
+            accounts_begin_add,
+            accounts_end_add,
+            accounts_add_key,
+            accounts_activate,
+            accounts_rename,
+            accounts_remove,
+            gateway_connect,
+            gateway_refresh,
             graphify_install,
             graphify_build,
             graphify_graph,

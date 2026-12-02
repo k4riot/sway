@@ -18,7 +18,7 @@ import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView } from './connect.js';
 import { PluginsView } from './plugins.js';
 import { GraphView } from './graphify.js';
-import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest } from './router.js';
+import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, retryAfterMs } from './router.js';
 
 class App {
   constructor() {
@@ -77,6 +77,7 @@ class App {
     await this.pi.attach();
 
     this.sidebar.refresh();
+    this.refreshAccounts();
     if (switched) await this.start({ cwd: switched.cwd || this.launch.cwd, session: null, resumeLatest: false });
     else await this.start({ cwd: this.launch.cwd, session: this.launch.session, resumeLatest: this.launch.resumeLatest });
     if (this.isPrivate) await this.#enforcePrivateModel();
@@ -327,6 +328,7 @@ class App {
       onRefusals: f.onRefusals !== false,
       switchBack: f.switchBack !== false,
       overflow: f.overflow !== false,
+      accounts: f.accounts !== false,
       order: f.order === 'list' ? 'list' : 'best',
       models: Array.isArray(f.models) ? f.models : [],
     };
@@ -343,6 +345,43 @@ class App {
     const models = [this.homeKey, ...backups.filter((k) => k !== this.homeKey)];
     if (models.length < 2 && !cfg.overflow) return null; // with overflow, your other connected models are the backups
     return { id: '__failover', implicit: true, auto: !cfg.models.length, name: 'Auto failover', strategy: 'priority', main: this.homeKey, models };
+  }
+
+  // ---------------------------------------------------------------- accounts (several per provider)
+  async refreshAccounts() {
+    try { this.accounts = await invoke('accounts_list'); } catch { this.accounts = []; }
+    return this.accounts;
+  }
+
+  accountsFor(provider) { return (this.accounts || []).find((p) => p.provider === provider)?.accounts || []; }
+
+  /** Models of a provider benched by a quota that the previous account had used up. */
+  clearProviderCooldowns(provider) {
+    for (const m of this.modelsCache?.all || []) if (m.provider === provider) this.router.clearCooldown(keyOf(m));
+  }
+
+  /** Another saved account for the provider that isn't benched (and not tried in this run). */
+  #spareAccount(provider, tried = new Set()) {
+    if (!this.failoverCfg().accounts) return null;
+    const accts = this.accountsFor(provider);
+    if (accts.length < 2) return null;
+    const active = accts.find((a) => a.active);
+    const start = Math.max(0, accts.indexOf(active));
+    for (let i = 1; i < accts.length; i++) {
+      const a = accts[(start + i) % accts.length];
+      if (!a.active && !tried.has(a.id) && !this.router.coolingDown(`acct:${provider}:${a.id}`)) return a;
+    }
+    return null;
+  }
+
+  /** Puts another account of the provider in use. Returns its label, or null. */
+  async #switchAccount(provider, to) {
+    try {
+      const label = await invoke('accounts_activate', { provider, id: to.id });
+      this.clearProviderCooldowns(provider);
+      await this.refreshAccounts();
+      return label;
+    } catch (e) { toast(`Couldn't switch account: ${e}`, 'error'); return null; }
   }
 
   /**
@@ -375,6 +414,17 @@ class App {
     const route = this.effectiveRoute();
     if (!route) return;
     const ctx = { message, images, contextTokens: this.ctxTokens };
+    // A provider whose account in use is still out of quota but that has a fresh one: switch now.
+    for (const p of this.accounts || []) {
+      const active = p.accounts.find((a) => a.active);
+      if (active && this.router.coolingDown(`acct:${p.provider}:${active.id}`)) {
+        const spare = this.#spareAccount(p.provider);
+        if (spare) {
+          const label = await this.#switchAccount(p.provider, spare);
+          if (label) this.transcript.routeNote(`Using ${label} for ${p.provider}`, `${active.label} is still at its limit`);
+        }
+      }
+    }
     let pick;
     if (route.implicit) {
       const cur = this.state.model;
@@ -401,7 +451,7 @@ class App {
       }
     }
     const key = keyOf(pick.model);
-    this.routeRun = { route, tried: new Set([key]), attempts: 0, ctx };
+    this.routeRun = { route, tried: new Set([key]), triedAccounts: new Set(), accountSwitches: 0, attempts: 0, ctx };
     if (key !== keyOf(this.state.model)) {
       try {
         const r = await this.pi.send({ type: 'set_model', provider: pick.model.provider, modelId: pick.model.id });
@@ -417,6 +467,7 @@ class App {
     const route = run && (run.route.implicit ? this.effectiveRoute() : this.activeRoute());
     if (!route) return false;
     const cur = keyOf(this.state.model);
+    if (this.#spareAccount(this.state.model?.provider, run.triedAccounts)) return true;
     const usable = (m) => keyOf(m) !== cur && !run.tried.has(keyOf(m)) && !this.router.coolingDown(keyOf(m));
     return this.router.members(route, this.modelsCache?.all || []).some(usable) || this.overflowModels(run.ctx).some(usable);
   }
@@ -434,6 +485,30 @@ class App {
     const models = await this.getModels(false, { all: true }).catch(() => []);
     const failed = keyOf(this.state.model);
     const failedName = this.state.model?.name || failed;
+    // Account failover: the same model on another account of the same provider, before any model switch.
+    const provider = this.state.model?.provider;
+    const accountTrouble = kind === 'limit' || /\b(401|402|403)\b|unauthori[sz]ed|invalid (api )?key|spend cap|insufficient|credit|balance/i.test(String(detail));
+    if (kind !== 'refusal' && accountTrouble && provider && run.accountSwitches < 6) {
+      const accts = this.accountsFor(provider);
+      const active = accts.find((a) => a.active);
+      const spare = this.#spareAccount(provider, run.triedAccounts);
+      if (active && spare) {
+        this.router.markFailed(`acct:${provider}:${active.id}`, retryAfterMs(detail) ?? 5 * 60e3);
+        run.triedAccounts.add(active.id);
+        const label = await this.#switchAccount(provider, spare);
+        if (label) {
+          run.accountSwitches++;
+          run.triedAccounts.add(spare.id);
+          const back = this.router.cooldownLeft(`acct:${provider}:${active.id}`);
+          this.transcript.routeNote(`${active.label} hit a limit → switched to ${label}`, `same model (${failedName}) · ${active.label} back ${this.#whenBack(back)}`, 'warn');
+          try { await this.pi.send({ type: 'prompt', message: 'Continue with my previous request. (The request failed on a provider limit and has been retried on another account; pick up exactly where you stopped.)' }); } catch (e) { toast(e.message, 'error'); }
+          return;
+        }
+      } else if (active) {
+        // Every account is out: remember when this one comes back too.
+        this.router.markFailed(`acct:${provider}:${active.id}`, retryAfterMs(detail) ?? 5 * 60e3);
+      }
+    }
     const chainLen = this.router.members(route, models).length;
     const order = route.implicit ? cfg.order : route.strategy === 'smart' ? 'best' : 'list';
     const extra = this.overflowModels(run.ctx);

@@ -569,7 +569,7 @@ fn download(url: &str, dest: &Path) -> Result<(), String> {
     run_powershell(&ps).map_err(|e| format!("Download failed ({url}): {e}"))
 }
 
-fn run_powershell(script: &str) -> Result<(), String> {
+pub(crate) fn run_powershell(script: &str) -> Result<(), String> {
     let mut cmd = std::process::Command::new("powershell.exe");
     cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
     platform::hide_console(&mut cmd);

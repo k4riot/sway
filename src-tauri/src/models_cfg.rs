@@ -86,3 +86,28 @@ pub fn add_model(provider: Value, model: Value) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     fs::rename(&tmp, &p).map_err(|e| e.to_string())
 }
+
+/// Replaces a provider's whole entry (base URL, API and model list) in one write.
+pub fn set_provider(id: &str, entry: Value) -> Result<(), String> {
+    let mut root = read();
+    if !root.is_object() {
+        root = json!({});
+    }
+    let obj = root.as_object_mut().unwrap();
+    obj.entry("$schema").or_insert(json!("https://pi.dev/schemas/models.schema.json"));
+    let providers = obj.entry("providers").or_insert(json!({}));
+    if !providers.is_object() {
+        *providers = json!({});
+    }
+    providers.as_object_mut().unwrap().insert(id.to_string(), entry);
+    let p = path();
+    if let Some(dir) = p.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    if p.exists() {
+        let _ = fs::copy(&p, p.with_extension("json.bak"));
+    }
+    let tmp = p.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &p).map_err(|e| e.to_string())
+}

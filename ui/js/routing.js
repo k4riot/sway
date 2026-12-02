@@ -96,6 +96,7 @@ export async function openRouting(app, opts = {}) {
       toggleRow('Errors or goes down', "Outages, timeouts, overloaded, bad responses (after pi's own retries)", cfg.onErrors, (v) => { cfg.onErrors = v; }),
       toggleRow('Refuses the task', 'That one task goes to another model; the next task goes back to yours', cfg.onRefusals, (v) => { cfg.onRefusals = v; }),
       toggleRow('Switch back to my model', 'Return to your selected model as soon as it works again', cfg.switchBack, (v) => { cfg.switchBack = v; }),
+      toggleRow('Switch accounts first', 'With several accounts for a provider, a limit moves to the next account on the same model before changing model', cfg.accounts, (v) => { cfg.accounts = v; }),
       toggleRow('Use my other models when all of these are out', 'If every backup is out of quota or credit, keep going on another connected model instead of stopping (free and subscription first)', cfg.overflow, (v) => { cfg.overflow = v; }),
       h('div.settings-sec', 'Model order'),
       h('div.field', { style: { margin: '6px 0 10px' } },

@@ -3,7 +3,7 @@
 // OpenAI-compatible endpoint. Keys go to pi's auth.json; custom/local providers to models.json.
 
 import { invoke } from './bridge.js';
-import { h, ICONS, toast, confirmDialog } from './ui.js';
+import { h, ICONS, toast, confirmDialog, inputDialog, modal } from './ui.js';
 
 /** API-key providers: pi provider id, display name, where to get a key, key prefix hint. */
 const KEY_PROVIDERS = [
@@ -28,6 +28,12 @@ const SUBSCRIPTIONS = [
   { id: 'anthropic', name: 'Claude Pro / Max', sub: 'Use your Claude subscription' },
   { id: 'openai-codex', alt: ['openai'], name: 'ChatGPT Plus / Pro', sub: 'Use your ChatGPT subscription' },
   { id: 'github-copilot', name: 'GitHub Copilot', sub: 'Use your Copilot plan' },
+];
+
+/** OpenAI-compatible gateways: connecting loads their live model list with your key. */
+const GATEWAYS = [
+  { id: 'magmarouter', name: 'MagmaRouter', sub: 'Uncensored & abliterated open models · pay as you go', base: 'https://api.magmarouter.com/v1', url: 'https://docs.magmarouter.com/keys/' },
+  { id: 'outrun', name: 'Outrun', sub: 'Claude, GPT, Gemini, Grok and open models · prepaid', base: 'https://api.outrun.to/v1', url: 'https://outrun.to/api-keys' },
 ];
 
 const API_TYPES = [
@@ -56,6 +62,7 @@ export class ConnectView {
     this.app.launcher?.close();
     this.subGrid = h('div.cx-grid.subs');
     this.keyGrid = h('div.cx-grid');
+    this.gwGrid = h('div.cx-grid');
     this.localBox = h('div.cx-local');
     this.el = h('section.connect-view', { tabindex: '-1' },
       h('div.cx-inner',
@@ -66,6 +73,7 @@ export class ConnectView {
             h('p', 'Connect the AI providers you use. Add as many as you like: Sway picks the right model and fails over between them automatically. Keys stay on this PC.'))),
         this.section('Sign in with a subscription', 'No API key needed. Opens a short sign-in in a terminal window.', this.subGrid),
         this.section('API keys', 'Paste a key and press Save. Get one from the provider with the ↗ link.', this.keyGrid),
+        this.section('Gateways', 'One key, a whole catalogue. Sway loads every model the gateway offers for your key.', this.gwGrid),
         this.section('Local models', 'Free and private: models running on your own machine.', this.localBox),
         this.section('Custom provider', 'Any OpenAI-compatible endpoint: a company proxy, a self-hosted server, or a provider not listed above.', this.customForm()),
         h('div.cx-foot',
@@ -90,8 +98,68 @@ export class ConnectView {
     try { models = await this.app.getModels(true, { all: true }); } catch { /* pi not running */ }
     this.counts = new Map();
     for (const m of models) this.counts.set(m.provider, (this.counts.get(m.provider) || 0) + 1);
+    await this.app.refreshAccounts();
     this.renderSubs();
     this.renderKeys();
+    this.renderGateways();
+  }
+
+  /** "2 accounts" button that opens the account manager (shown once a provider is set up). */
+  accountsBtn(provider, name, kind) {
+    const n = this.app.accountsFor(provider).length;
+    if (!this.entry(provider) && !n) return null;
+    return h('button.btn.sm.cx-acct', { title: 'Several accounts: Sway switches to the next one when one hits a limit', on: { click: () => manageAccounts(this.app, { provider, name, kind }).then(() => this.refresh()) } },
+      h('span', { html: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 5.2a3 3 0 0 1 0 5.6M17.5 19a5.5 5.5 0 0 0-2.4-4.5"/></svg>' }),
+      n > 1 ? `${n} accounts` : 'Accounts');
+  }
+
+  renderGateways() {
+    this.gwGrid.replaceChildren(...GATEWAYS.map((g) => {
+      const e = this.entry(g.id);
+      const n = this.counts?.get(g.id) || 0;
+      const input = h('input', { type: 'password', placeholder: e?.hint ? `Saved key ${e.hint} · paste to replace` : 'Paste API key', spellcheck: 'false', autocomplete: 'off' });
+      const go = h('button.btn.sm.primary', { on: { click: () => this.connectGateway(g, input, go) } }, e ? 'Update' : 'Connect');
+      input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') go.click(); });
+      return h('div.cx-card' + (e || n ? '.on' : ''),
+        h('div.cx-card-head',
+          h('div', h('div.cx-name', g.name, h('button.cx-link', { title: `Get a ${g.name} API key`, on: { click: () => invoke('open_url', { url: g.url }).catch(() => {}) } }, '↗')), h('div.cx-sub', g.sub)),
+          e || n ? h('span.pill.ok', n ? `${n} models` : 'Key saved') : h('span.pill.neutral', 'Not connected')),
+        h('div.cx-row', input, go),
+        e ? h('div.cx-actions.cx-mini',
+          h('button.btn.sm', { on: { click: (ev) => this.refreshGateway(g, ev.currentTarget) } }, 'Refresh models'),
+          this.accountsBtn(g.id, g.name, 'api_key')) : null);
+    }));
+  }
+
+  async connectGateway(g, input, btn) {
+    const key = input.value.trim();
+    if (!key) { input.focus(); return; }
+    btn.disabled = true;
+    btn.textContent = 'Loading models…';
+    try {
+      const r = await invoke('gateway_connect', { id: g.id, name: g.name, baseUrl: g.base, key });
+      input.value = '';
+      this.changed = true;
+      await this.reloadPi();
+      await this.refresh();
+      toast(`${g.name} connected: ${r.models} models.`, 'success');
+    } catch (e) {
+      toast(String(e), 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = this.entry(g.id) ? 'Update' : 'Connect';
+    }
+  }
+
+  async refreshGateway(g, btn) {
+    btn.disabled = true;
+    btn.textContent = 'Refreshing…';
+    try {
+      const r = await invoke('gateway_refresh', { id: g.id, name: g.name, baseUrl: g.base });
+      await this.reloadPi();
+      await this.refresh();
+      toast(`${g.name}: ${r.models} models.`, 'success');
+    } catch (e) { toast(String(e), 'error'); btn.disabled = false; btn.textContent = 'Refresh models'; }
   }
 
   entry(id) { return this.auth.find((a) => a.provider === id); }
@@ -118,7 +186,8 @@ export class ConnectView {
               },
             },
           }, on ? 'Sign in again' : 'Sign in'),
-          h('button.btn.sm', { on: { click: () => this.recheck() } }, 'Refresh')));
+          h('button.btn.sm', { on: { click: () => this.recheck() } }, 'Refresh'),
+          on ? this.accountsBtn([s.id, ...(s.alt || [])].find((id) => this.entry(id)?.kind === 'oauth'), s.name, 'oauth') : null));
     }));
   }
 
@@ -133,7 +202,8 @@ export class ConnectView {
           h('div', h('div.cx-name', p.name, h('button.cx-link', { title: `Get a ${p.name} API key`, on: { click: () => invoke('open_url', { url: p.url }).catch(() => {}) } }, '↗')), h('div.cx-sub', p.sub)),
           this.pill(p.id)),
         h('div.cx-row', input, save,
-          e?.kind === 'api_key' ? h('button.icon-btn.cx-del', { title: 'Remove this key', html: ICONS.trash, on: { click: () => this.removeKey(p) } }) : null));
+          e?.kind === 'api_key' ? h('button.icon-btn.cx-del', { title: 'Remove this key', html: ICONS.trash, on: { click: () => this.removeKey(p) } }) : null),
+        e?.kind === 'api_key' ? h('div.cx-actions.cx-mini', this.accountsBtn(p.id, p.name, 'api_key')) : null);
     }));
   }
 
@@ -269,4 +339,90 @@ export class ConnectView {
     this.app.renderModelChip?.();
     this.app.composer?.focus();
   }
+}
+
+// ------------------------------------------------------------------ accounts manager
+
+const ago = (ms) => {
+  if (!ms) return '';
+  const d = Math.round((Date.now() - ms) / 86400000);
+  return d < 1 ? 'added today' : `added ${d} day${d === 1 ? '' : 's'} ago`;
+};
+
+/**
+ * Several accounts for one provider. The one in use is what pi has in auth.json; when it hits a
+ * rate limit, a daily quota or runs out of credit, Sway switches to the next account and carries on.
+ * kind: 'oauth' (subscription sign-in) or 'api_key'.
+ */
+export function manageAccounts(app, { provider, name, kind }) {
+  return new Promise((resolve) => {
+    const list = h('div.ac-list');
+    const addBox = h('div.ac-add');
+    let waiting = false;
+    const render = async () => {
+      await app.refreshAccounts();
+      const accts = app.accountsFor(provider);
+      list.replaceChildren(...(accts.length ? accts : [{ id: '', label: 'Current account', hint: '', active: true, kind }]).map((a) => {
+        const benched = a.id ? app.router.cooldownLeft(`acct:${provider}:${a.id}`) : 0;
+        const status = a.active ? h('span.pill.ok', 'In use') : benched ? h('span.pill.warn', `Limit · back ${benched > 90 * 60e3 ? 'at ' + new Date(Date.now() + benched).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'in ~' + Math.max(1, Math.round(benched / 60000)) + 'm'}`) : h('span.pill.neutral', 'Standby');
+        return h('div.ac-row' + (a.active ? '.on' : ''),
+          h('div.ac-ico', { html: a.kind === 'oauth' ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>' : '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2 2M14 9l2 2"/></svg>' }),
+          h('div.ac-main', h('div.ac-label', a.label), h('div.ac-sub', [a.hint, a.kind === 'oauth' ? 'subscription' : 'API key', ago(a.addedMs)].filter(Boolean).join(' · '))),
+          status,
+          a.id && !a.active ? h('button.btn.sm', { on: { click: async () => {
+            try { const label = await invoke('accounts_activate', { provider, id: a.id }); app.router.clearCooldown(`acct:${provider}:${a.id}`); app.clearProviderCooldowns(provider); toast(`${name}: now using ${label}.`, 'success'); render(); } catch (e) { toast(String(e), 'error'); }
+          } } }, 'Use') : null,
+          a.id ? h('button.icon-btn', { title: 'Rename', html: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>', on: { click: async () => {
+            const v = await inputDialog({ title: 'Rename account', value: a.label, placeholder: 'Work, Personal, Team…', okLabel: 'Rename' });
+            if (v?.trim()) { await invoke('accounts_rename', { provider, id: a.id, label: v.trim() }).catch((e) => toast(String(e), 'error')); render(); }
+          } } }) : null,
+          a.id && accts.length > 1 ? h('button.icon-btn', { title: 'Remove this account', html: ICONS.trash, on: { click: async () => {
+            if (!(await confirmDialog({ title: `Remove ${a.label}?`, message: a.active ? 'Sway switches to another saved account.' : 'Its saved sign-in or key is deleted from Sway.', okLabel: 'Remove', danger: true }))) return;
+            await invoke('accounts_remove', { provider, id: a.id }).catch((e) => toast(String(e), 'error'));
+            render();
+          } } }) : null);
+      }));
+      renderAdd();
+    };
+    const renderAdd = () => {
+      if (kind === 'api_key') {
+        const label = h('input', { type: 'text', placeholder: 'Name (optional)', spellcheck: 'false', style: { maxWidth: '150px' } });
+        const key = h('input', { type: 'password', placeholder: 'Paste another API key', spellcheck: 'false', autocomplete: 'off' });
+        const add = h('button.btn.sm.primary', { on: { click: async () => {
+          if (!key.value.trim()) { key.focus(); return; }
+          try { await invoke('accounts_add_key', { provider, label: label.value, key: key.value }); toast('Account added.', 'success'); render(); } catch (e) { toast(String(e), 'error'); }
+        } } }, 'Add account');
+        key.addEventListener('keydown', (e) => { if (e.key === 'Enter') add.click(); });
+        addBox.replaceChildren(h('div.ac-add-title', 'Add another account'), h('div.cx-row', label, key, add));
+      } else if (!waiting) {
+        addBox.replaceChildren(h('div.ac-add-title', 'Add another account'),
+          h('p.ac-help', 'Sign in with a different account in the terminal window that opens. Your current account stays saved here.'),
+          h('button.btn.sm.primary', { on: { click: async () => {
+            try { await invoke('accounts_begin_add', { provider }); } catch (e) { toast(String(e), 'error'); return; }
+            waiting = true;
+            app.openTerminal(['auth', 'login', provider], { handoff: false });
+            renderAdd();
+          } } }, `Sign in with another ${name} account`));
+      } else {
+        addBox.replaceChildren(h('div.ac-add-title', 'Waiting for the sign-in…'),
+          h('p.ac-help', 'Finish signing in with the other account in the terminal window (use a private browser window if it signs you in automatically), then press Done.'),
+          h('div.cx-actions',
+            h('button.btn.sm.primary', { on: { click: async () => {
+              const added = await invoke('accounts_end_add', { provider }).catch((e) => { toast(String(e), 'error'); return false; });
+              waiting = false;
+              toast(added ? 'Account added and now in use.' : 'That was an account Sway already had. Try a private browser window.', added ? 'success' : 'warning', { timeout: 6000 });
+              render();
+            } } }, "Done, I've signed in"),
+            h('button.btn.sm', { on: { click: async () => { await invoke('accounts_end_add', { provider }).catch(() => {}); waiting = false; render(); } } }, 'Cancel')));
+      }
+    };
+    const m = modal({
+      title: `${name} accounts`,
+      subtitle: 'When the account in use hits a rate limit, a daily quota or runs out of credit, Sway switches to the next one and continues the same task.',
+      body: h('div.modal-body.ac-body', list, addBox),
+      footer: [h('button.btn.primary', { on: { click: () => m.close() } }, 'Done')],
+      onClose: async () => { if (waiting) await invoke('accounts_end_add', { provider }).catch(() => {}); resolve(); },
+    });
+    render();
+  });
 }

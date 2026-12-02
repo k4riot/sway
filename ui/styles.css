@@ -1242,3 +1242,22 @@ html[data-private] .cx-logo { background: linear-gradient(180deg, rgba(255, 255,
 .gx-list b { color: var(--text); }
 .gx-tile { background: linear-gradient(135deg, #1e3a8a, #0f172a) !important; color: #93c5fd; }
 .gx-tile svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+
+/* Accounts (several per provider) ------------------------------------------- */
+.ac-body { min-width: 520px; }
+.ac-list { display: grid; gap: 8px; }
+.ac-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.ac-row.on { border-color: color-mix(in srgb, #22c55e 45%, var(--border)); }
+.ac-ico { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--panel-2); color: var(--text-2); flex: none; }
+.ac-ico svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ac-main { flex: 1; min-width: 0; }
+.ac-label { font-weight: 620; font-size: 14px; color: var(--text); }
+.ac-sub { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-row .pill { flex: none; }
+.ac-row .icon-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.ac-add { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.ac-add-title { font-weight: 620; font-size: 13.5px; margin-bottom: 6px; color: var(--text); }
+.ac-help { margin: 0 0 10px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.cx-mini { margin-top: 8px; }
+.cx-acct { display: inline-flex; align-items: center; gap: 6px; }
+.cx-acct svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }

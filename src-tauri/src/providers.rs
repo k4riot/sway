@@ -19,7 +19,7 @@ fn auth_path() -> PathBuf {
     platform::pi_agent_dir().join("auth.json")
 }
 
-fn read_auth() -> Map<String, Value> {
+pub(crate) fn read_auth() -> Map<String, Value> {
     fs::read_to_string(auth_path())
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
@@ -27,7 +27,7 @@ fn read_auth() -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-fn write_auth(map: &Map<String, Value>) -> Result<(), String> {
+pub(crate) fn write_auth(map: &Map<String, Value>) -> Result<(), String> {
     let p = auth_path();
     if let Some(dir) = p.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -65,7 +65,7 @@ pub fn status() -> Vec<AuthEntry> {
         .collect()
 }
 
-fn valid_provider(id: &str) -> bool {
+pub(crate) fn valid_provider(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
 }
 
@@ -188,5 +188,142 @@ mod tests {
         assert!(valid_provider("vercel-ai-gateway"));
         assert!(!valid_provider("../x"));
         assert!(!valid_provider(""));
+    }
+}
+
+// ---------------------------------------------------------------------------------- gateways
+
+/// Calls a gateway's OpenAI-style `GET /models` with the key (sent in an environment variable,
+/// never on the command line) through Windows PowerShell, which honours the system proxy.
+fn fetch_models(base_url: &str, key: &str) -> Result<Value, String> {
+    let url = format!("{}/models?limit=1000", base_url.trim_end_matches('/'));
+    let script = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; \
+        [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
+        $h=@{}; if ($env:SWAY_KEY) { $h['Authorization']='Bearer '+$env:SWAY_KEY }; \
+        try { (Invoke-WebRequest -UseBasicParsing -Uri $env:SWAY_URL -Headers $h -TimeoutSec 30).Content } \
+        catch { $r=$_.Exception.Response; if ($r) { [Console]::Error.WriteLine('HTTP '+[int]$r.StatusCode) } else { [Console]::Error.WriteLine($_.Exception.Message) }; exit 1 }";
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]).env("SWAY_URL", &url).env("SWAY_KEY", key);
+    platform::hide_console(&mut cmd);
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(match err.as_str() {
+            e if e.contains("401") || e.contains("403") => "The key was rejected. Check it and try again.".into(),
+            "" => "Couldn't reach the provider".into(),
+            e => format!("Couldn't load models: {e}"),
+        });
+    }
+    serde_json::from_slice::<Value>(&out.stdout).map_err(|_| "The provider sent an unexpected model list".to_string())
+}
+
+/// Turns one entry of an OpenAI/OpenRouter-style model list into a pi model definition.
+fn to_pi_model(m: &Value) -> Option<Value> {
+    let id = m.get("id").and_then(Value::as_str)?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let num = |v: Option<&Value>| v.and_then(|x| x.as_f64().or_else(|| x.as_str().and_then(|s| s.parse().ok())));
+    let ctx = num(m.get("context_length"))
+        .or_else(|| num(m.get("context_window")))
+        .or_else(|| num(m.get("contextWindow")))
+        .or_else(|| num(m.pointer("/top_provider/context_length")))
+        .unwrap_or(131072.0);
+    let max_out = num(m.get("max_output_tokens"))
+        .or_else(|| num(m.get("max_tokens")))
+        .or_else(|| num(m.pointer("/top_provider/max_completion_tokens")))
+        .unwrap_or((ctx / 4.0).min(32768.0));
+    let text = m.to_string().to_lowercase();
+    let vision = text.contains("\"image\"") || text.contains("vision");
+    let reasoning = m.get("reasoning").and_then(Value::as_bool).unwrap_or(false)
+        || m.get("supported_parameters").and_then(Value::as_array).map_or(false, |a| a.iter().any(|p| p.as_str() == Some("reasoning")));
+    // Prices: per-token strings (OpenRouter style) -> per million.
+    let per_m = |k: &str| num(m.pointer(&format!("/pricing/{k}"))).map(|p| if p < 0.01 { p * 1e6 } else { p });
+    let mut model = json!({
+        "id": id,
+        "name": m.get("name").and_then(Value::as_str).unwrap_or(id),
+        "contextWindow": ctx as u64,
+        "maxTokens": max_out as u64,
+        "input": if vision { json!(["text", "image"]) } else { json!(["text"]) },
+        "reasoning": reasoning,
+    });
+    if let (Some(i), Some(o)) = (per_m("prompt").or_else(|| per_m("input")), per_m("completion").or_else(|| per_m("output"))) {
+        model["cost"] = json!({ "input": i, "output": o, "cacheRead": 0, "cacheWrite": 0 });
+    }
+    Some(model)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GatewayResult {
+    pub models: usize,
+}
+
+/// Connects an OpenAI-compatible gateway (MagmaRouter, Outrun, ...): loads its live model list with
+/// the key, registers the provider with every model in pi's models.json, and saves the key as an
+/// account (so several keys can be rotated on limits).
+pub fn gateway_connect(id: &str, name: &str, base_url: &str, key: &str) -> Result<GatewayResult, String> {
+    let key = key.trim();
+    if !valid_provider(id) {
+        return Err("Invalid provider id".into());
+    }
+    if key.is_empty() || key.chars().any(char::is_whitespace) {
+        return Err("Paste the API key (no spaces)".into());
+    }
+    if !base_url.starts_with("https://") {
+        return Err("The address must start with https://".into());
+    }
+    let list = fetch_models(base_url, key)?;
+    let raw = list.get("data").or_else(|| list.get("models")).and_then(Value::as_array).cloned().or_else(|| list.as_array().cloned()).unwrap_or_default();
+    let mut models: Vec<Value> = raw.iter().filter_map(to_pi_model).collect();
+    models.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    models.dedup_by(|a, b| a["id"] == b["id"]);
+    if models.is_empty() {
+        return Err("The provider returned no models for this key".into());
+    }
+    let n = models.len();
+    crate::models_cfg::set_provider(id, json!({ "name": name, "baseUrl": base_url.trim_end_matches('/'), "api": "openai-completions", "models": models }))?;
+    // Saved as the active key; earlier keys stay as other accounts.
+    let mut auth = read_auth();
+    let had = auth.contains_key(id);
+    if had {
+        let _ = crate::accounts::capture(id);
+    }
+    auth.insert(id.to_string(), json!({ "type": "api_key", "key": key }));
+    write_auth(&auth)?;
+    if had {
+        let _ = crate::accounts::begin_add(id).and_then(|_| crate::accounts::end_add(id));
+    }
+    Ok(GatewayResult { models: n })
+}
+
+/// Reloads a connected gateway's model list with its current key.
+pub fn gateway_refresh(id: &str, name: &str, base_url: &str) -> Result<GatewayResult, String> {
+    let key = read_auth().get(id).and_then(|c| c.get("key")).and_then(Value::as_str).map(str::to_owned).ok_or("Add a key first")?;
+    let list = fetch_models(base_url, &key)?;
+    let raw = list.get("data").or_else(|| list.get("models")).and_then(Value::as_array).cloned().unwrap_or_default();
+    let models: Vec<Value> = raw.iter().filter_map(to_pi_model).collect();
+    if models.is_empty() {
+        return Err("The provider returned no models".into());
+    }
+    let n = models.len();
+    crate::models_cfg::set_provider(id, json!({ "name": name, "baseUrl": base_url.trim_end_matches('/'), "api": "openai-completions", "models": models }))?;
+    Ok(GatewayResult { models: n })
+}
+
+#[cfg(test)]
+mod gateway_tests {
+    use super::*;
+
+    #[test]
+    fn maps_openrouter_style_models() {
+        let m = json!({ "id": "glm-5.3-xploded", "name": "GLM 5.3 Xploded", "context_length": 202752,
+            "pricing": { "prompt": "0.0000006", "completion": "0.0000022" }, "supported_parameters": ["tools", "reasoning"] });
+        let p = to_pi_model(&m).unwrap();
+        assert_eq!(p["contextWindow"], 202752);
+        assert_eq!(p["reasoning"], true);
+        assert!((p["cost"]["input"].as_f64().unwrap() - 0.6).abs() < 1e-9);
+        let bare = to_pi_model(&json!({ "id": "x" })).unwrap();
+        assert_eq!(bare["contextWindow"], 131072);
     }
 }

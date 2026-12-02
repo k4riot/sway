@@ -238,6 +238,23 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
           claude: [{ name: 'sqlite', source: 'Claude Desktop', kind: 'stdio', summary: 'uvx mcp-server-sqlite --db-path test.db', installed: false, config: { command: 'uvx' } }, { name: 'linear', source: 'Claude Code', kind: 'http', summary: 'https://mcp.linear.app/mcp', installed: false, config: { url: 'https://mcp.linear.app/mcp' } }],
         };
         case 'mcp_add': case 'mcp_remove': case 'pi_install_package': return null;
+        case 'accounts_list': {
+          const st = JSON.parse(localStorage.getItem('mock.accounts') || 'null') || [
+            { provider: 'radius', accounts: [{ id: 'a1', label: 'Main', kind: 'api_key', hint: '…9f2c', active: true, addedMs: Date.now() - 9 * 864e5 }, { id: 'b2', label: 'Backup', kind: 'api_key', hint: '…41aa', active: false, addedMs: Date.now() - 2 * 864e5 }] },
+            { provider: 'anthropic', accounts: [{ id: 'c3', label: 'Work', kind: 'oauth', hint: 'me@work.com', active: true, addedMs: Date.now() - 30 * 864e5 }, { id: 'd4', label: 'Personal', kind: 'oauth', hint: 'me@gmail.com', active: false, addedMs: Date.now() - 864e5 }] },
+          ];
+          return st;
+        }
+        case 'accounts_activate': {
+          const st = await this.invoke('accounts_list');
+          let label = '';
+          for (const p of st) if (p.provider === args.provider) for (const a of p.accounts) { a.active = a.id === args.id; if (a.active) label = a.label; }
+          localStorage.setItem('mock.accounts', JSON.stringify(st));
+          return label;
+        }
+        case 'accounts_begin_add': case 'accounts_add_key': case 'accounts_rename': case 'accounts_remove': return null;
+        case 'accounts_end_add': return true;
+        case 'gateway_connect': case 'gateway_refresh': await new Promise((r) => setTimeout(r, 600)); return { models: 214 };
         case 'graphify_status': {
           const mode = localStorage.getItem('mock.graphify') || 'built';
           const built = mode === 'built';
