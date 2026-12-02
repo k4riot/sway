@@ -1,6 +1,7 @@
 // Routing panel (topbar button): Failover · Auto routes · Models (per provider, pins, custom models).
 
 import { invoke } from './bridge.js';
+import { editInstructions, hasInstructions } from './modelnotes.js';
 import { h, ICONS, modal, toast, confirmDialog } from './ui.js';
 import { STRATEGIES, keyOf } from './router.js';
 import { groupedChecklist, orderList, byProvider, caps, modelName, isSubscription } from './modelui.js';
@@ -212,7 +213,7 @@ export async function openRouting(app, opts = {}) {
           const pinned = pinSet.has(k);
           const inFo = fo.models.includes(k);
           list.append(h('div.route-row.model-row',
-            h('div.li-grow', h('div.li-title', pinned ? h('span.pin-mark', { html: ICONS.pin }) : null, m.name || m.id, keyOf(app.state.model || {}) === k ? h('span.cap', { style: { marginLeft: '6px' } }, 'in use') : null), h('div.li-sub', m.id)),
+            h('div.li-grow', h('div.li-title', pinned ? h('span.pin-mark', { html: ICONS.pin }) : null, m.name || m.id, keyOf(app.state.model || {}) === k ? h('span.cap', { style: { marginLeft: '6px' } }, 'in use') : null, hasInstructions(app, m) ? h('span.cap.mi-cap', { style: { marginLeft: '6px' }, title: (app.settings.modelInstructions || {})[k] }, 'custom instructions') : null), h('div.li-sub', m.id)),
             h('div.li-side', caps(m)),
             h('button.btn.sm' + (pinned ? '.on-btn' : ''), { title: pinned ? 'Unpin' : 'Pin to top of the model picker', on: { click: async () => {
               const p = [...(app.settings.pinnedModels || [])];
@@ -228,6 +229,7 @@ export async function openRouting(app, opts = {}) {
               app.renderRoutingButton();
               render();
             } } }, inFo ? 'Backup ✓' : 'Backup'),
+            h('button.btn.sm' + (hasInstructions(app, m) ? '.on-btn' : ''), { title: 'Instructions only this model gets: a way of talking, a role, skills, a character…', on: { click: async () => { if (await editInstructions(app, m)) render(); } } }, hasInstructions(app, m) ? 'Instructions ✓' : 'Instructions'),
             h('button.btn.sm', { on: { click: async () => { await app.chooseModel(m); render(); } } }, 'Use')));
         }
       }

@@ -1105,3 +1105,35 @@ html[data-private] .cx-logo { background: linear-gradient(180deg, rgba(255, 255,
   background: linear-gradient(180deg, transparent, var(--bg) 30%); }
 .cx-note { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--faint); }
 .cx-go { padding-left: 18px; padding-right: 18px; }
+
+/* Per-model instructions -------------------------------------------------- */
+.mi-label { font-size: 11.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); margin-bottom: 7px; }
+.mi-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.mi-chip { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-2); }
+.mi-chip:hover { background: var(--hover); color: var(--text); }
+.mi-text {
+  width: 100%; min-height: 240px; resize: vertical; box-sizing: border-box; padding: 12px 14px; border-radius: 10px;
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); font: 13.5px/1.55 var(--font-ui); outline: none;
+}
+.mi-text:focus { border-color: var(--faint); }
+.mi-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--faint); }
+.mi-modal .modal-foot { align-items: center; }
+.mi-cap { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+/* Plugins & Connections ------------------------------------------------------- */
+.plug-logo svg { width: 34px; height: 34px; fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.plug-sub { font-size: 12px; font-weight: 650; color: var(--text-2); margin-bottom: 8px; }
+.plug-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.plug-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; border-radius: 999px; border: 1px solid var(--border-strong); font-size: 12.5px; color: var(--text); }
+.plug-chip.ro { padding-right: 10px; font-family: var(--font-mono); font-size: 12px; color: var(--text-2); }
+.plug-chip button { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; color: var(--faint); }
+.plug-chip button:hover { background: var(--hover); color: var(--text); }
+.plug-chip button svg { width: 11px; height: 11px; }
+.plug-list { display: grid; gap: 2px; padding: 6px 8px; }
+.plug-row { display: flex; align-items: center; gap: 9px; padding: 7px 6px; border-radius: 8px; font-size: 13.5px; }
+.plug-row:hover { background: var(--hover); }
+.plug-row code, .plug-code { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.plug-code { display: block; margin-top: -2px; }
+.plug-row .dot, .cx-server-head .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, .6); flex: none; }
+.cx-sec-head.row { display: flex; align-items: flex-end; gap: 10px; }
+.cx-form textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); font: 12.5px/1.5 var(--font-mono); resize: vertical; }

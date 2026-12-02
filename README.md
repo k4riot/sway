@@ -77,6 +77,8 @@ them all behind one fast, native, good-looking app:
   next best model *on the spot* and picks up exactly where it stopped. It switches back when your model resets.
 - 🔌 **Connect anything in a minute.** A first-run screen to sign in with Claude, ChatGPT or Copilot subscriptions,
   paste keys for 14 popular providers, pick up local models from Ollama or LM Studio, or add any custom endpoint.
+- 🧩 **Your Claude plugins, skills and connections, everywhere.** Import Claude Code skills, plugins (with their
+  slash commands and MCP servers) and the MCP servers from Claude Desktop, then use them with *any* model.
 - 🔒 **Private mode.** One click turns the app red behind a PIN: separate chats, separate memory, separate models.
   Nothing private ever leaks into normal mode.
 - 🪄 **It learns from its mistakes.** Pi Brain stores lessons in an Obsidian vault and feeds the relevant ones back
@@ -95,6 +97,10 @@ them all behind one fast, native, good-looking app:
   <tr>
     <td><img src="docs/screenshots/connect.png" alt="Connect providers: subscriptions and API keys"><br><b>Connect providers</b>: subscriptions and API keys</td>
     <td><img src="docs/screenshots/connect-local.png" alt="Local models and custom providers"><br><b>Local and custom models</b>: Ollama, LM Studio, any endpoint</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/plugins.png" alt="Plugins and skills imported from Claude"><br><b>Plugins & skills</b>: bring over Claude Code plugins and skills</td>
+    <td><img src="docs/screenshots/connections.png" alt="MCP connections"><br><b>Connections</b>: MCP servers from Claude, popular ones, or your own</td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/failover.png" alt="Automatic failover when a free quota runs out"><br><b>Auto failover</b>: quota hit, switched, kept going</td>
@@ -142,6 +148,23 @@ Settings → Providers or `/providers`):
 
 Keys are written to pi's `auth.json` in your user folder and are only ever sent to that provider. Sway never shows a
 saved key again, just its last four characters.
+
+### 🧩 Plugins, skills & connections
+Two buttons at the bottom of the sidebar bring Claude's ecosystem into Sway, so it works with every model you use:
+
+- **Plugins & skills**: Sway finds your **Claude Code plugins** and **personal skills** on this PC. One click imports a
+  plugin's skills (as pi skills), its slash commands (as `/` prompt templates) and its MCP servers. You can also
+  install **pi packages** (`npm:…` / `git:…`) or browse [pi.dev/packages](https://pi.dev/packages).
+- **Connections** (MCP): import the servers you set up in **Claude Desktop** and **Claude Code**, add popular ones in
+  one click (Playwright, Context7, Filesystem, Memory, Sequential thinking, Fetch), or connect any server by command or URL.
+
+Everything lands in pi's own folders (`skills/`, `prompts/`, `mcp.json`), so it works in the GUI and in Terminal
+mode, and private mode keeps its own set.
+
+### 🎭 Per-model instructions
+In **Routing → Models**, every model has an **Instructions** button. Write how that model should talk, the role or
+skills it should use, or a character to play, and it's added to the system prompt whenever that model answers, from
+the first message of every chat. Other models never see it, and it follows the model through automatic failover.
 
 ### 🖥️ Terminal mode: every coding agent in one window
 Click **Terminal mode** and Sway shows a big tile for each coding CLI it finds on your PC. Click one (or press 1–9)
@@ -291,6 +314,8 @@ Remove everything with `uninstall.ps1`. Your pi sessions are never modified.
 | Move a terminal pi session into the GUI | type `/gui` in terminal pi |
 | Go private | **Private mode** (bottom left) → PIN |
 | Add or change API keys | Settings → **Providers**, or type `/providers` |
+| Use your Claude plugins, skills and MCP servers | **Plugins & skills** / **Connections** in the sidebar |
+| Give a model its own personality or rules | Routing → Models → **Instructions** |
 | Stop worrying about rate limits | nothing: auto failover is on by default |
 
 ---

@@ -57,7 +57,45 @@ function mdCell(s: string): string {
 	return s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 }
 
+/** Per-model instructions written by Sway (Routing → Models → Instructions), cached by mtime. */
+let instrCache: { mtime: number; map: Record<string, string> } = { mtime: -1, map: {} };
+function modelInstructions(): Record<string, string> {
+	const dir = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+	const file = join(dir, "sway-model-instructions.json");
+	try {
+		const mtime = statSync(file).mtimeMs;
+		if (mtime !== instrCache.mtime) {
+			const parsed = JSON.parse(readFileSync(file, "utf8"));
+			instrCache = { mtime, map: parsed && typeof parsed === "object" ? parsed : {} };
+		}
+	} catch {
+		instrCache = { mtime: -1, map: {} };
+	}
+	return instrCache.map;
+}
+
+function instructionsFor(model: any): string {
+	if (!model?.id) return "";
+	const map = modelInstructions();
+	const text = map[`${model.provider}/${model.id}`] ?? map[model.id] ?? "";
+	return typeof text === "string" ? text.trim() : "";
+}
+
 export default function piApp(pi: any) {
+	// Instructions the user set for the active model: added to the system prompt before every turn,
+	// so they hold from the first message and follow the model through failover switches.
+	pi.on("before_agent_start", async (event: any, ctx: any) => {
+		const sections = event?.systemPromptOptions?.sections;
+		if (!sections) return;
+		const text = instructionsFor(ctx?.model);
+		if (text) {
+			sections["sway-model-instructions"] =
+				`Instructions the user set for this model (${ctx.model.name || ctx.model.id}). Follow them throughout this conversation, alongside the rest of your instructions:\n\n${text}`;
+		} else {
+			delete sections["sway-model-instructions"];
+		}
+	});
+
 	// ------------------------------------------------------------------ /gui
 	pi.registerCommand("gui", {
 		description: "Open this session in the Sway app",

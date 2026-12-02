@@ -10,6 +10,7 @@ mod crypto;
 mod media;
 mod models_cfg;
 mod platform;
+mod plugins;
 mod private;
 mod providers;
 mod pty;
@@ -132,6 +133,7 @@ fn get_launch(state: State<'_, AppState>) -> LaunchInfo {
 #[tauri::command]
 fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Option<String>, String> {
     config::save(&settings)?;
+    config::write_model_instructions(&settings);
     if private::is_private() {
         private::write_pi_model_scope(&settings.private_models);
     }
@@ -194,6 +196,7 @@ async fn pi_start(
     }
 
     private::sync_auth();
+    config::write_model_instructions(&settings);
     let mut args: Vec<String> = vec!["--mode".into(), "rpc".into()];
     if let Some(s) = &session {
         args.push("--session".into());
@@ -243,6 +246,76 @@ async fn list_sessions() -> Result<Vec<sessions::SessionInfo>, String> {
 #[tauri::command]
 fn trash_session(path: String) -> Result<String, String> {
     sessions::trash(Path::new(&path))
+}
+
+/// Skills, prompt templates and plugins: what pi has, and what Claude has on this PC.
+#[tauri::command]
+async fn plugins_inventory() -> Result<Value, String> {
+    Ok(serde_json::json!({
+        "piSkills": plugins::pi_skills(),
+        "piPrompts": plugins::pi_prompts(),
+        "claudeSkills": plugins::claude_skills(),
+        "claudePlugins": plugins::claude_plugins(),
+    }))
+}
+
+#[tauri::command]
+fn import_claude_skill(path: String) -> Result<String, String> {
+    plugins::import_skill(&path)
+}
+
+#[tauri::command]
+fn import_claude_plugin(path: String) -> Result<plugins::ImportResult, String> {
+    plugins::import_plugin(&path)
+}
+
+#[tauri::command]
+fn remove_pi_skill(name: String) -> Result<(), String> {
+    plugins::remove_skill(&name)
+}
+
+/// MCP connections: pi's own, plus the ones Claude Desktop / Claude Code have configured.
+#[tauri::command]
+async fn mcp_inventory() -> Result<Value, String> {
+    Ok(serde_json::json!({ "servers": plugins::mcp_list(), "claude": plugins::claude_mcp() }))
+}
+
+#[tauri::command]
+fn mcp_add(name: String, config: Value) -> Result<(), String> {
+    plugins::mcp_add(&name, config)
+}
+
+#[tauri::command]
+fn mcp_remove(name: String) -> Result<(), String> {
+    plugins::mcp_remove(&name)
+}
+
+/// Installs a pi package (extensions, skills, prompts) with `pi install <spec>` in a console window.
+#[tauri::command]
+fn pi_install_package(state: State<'_, AppState>, spec: String) -> Result<(), String> {
+    let spec = spec.trim().to_string();
+    if spec.is_empty() || spec.len() > 200 || !spec.chars().all(|c| c.is_ascii_alphanumeric() || "@/._-:#+~".contains(c)) {
+        return Err("Enter a package like npm:pi-mcp-adapter".into());
+    }
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let pi = config::find_pi(&settings).ok_or("Couldn't find pi")?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let line = format!(
+            "echo Installing {spec} into pi... && \"{}\" install {spec} && echo. && echo Done. Close this window; Sway reloads pi when you return.",
+            clean_path(&pi)
+        );
+        let mut cmd = std::process::Command::new("cmd.exe");
+        cmd.args(["/d", "/k"]).raw_arg(&line).creation_flags(platform::CREATE_NEW_CONSOLE);
+        platform::apply_mode_env(&mut cmd);
+        cmd.spawn().map(|_| ()).map_err(|e| format!("Couldn't open a console: {e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pi;
+        Err(format!("Run: pi install {spec}"))
+    }
 }
 
 /// Opens a console that installs the pi coding agent with npm (first-run helper).
@@ -660,6 +733,14 @@ fn main() {
             trash_session,
             rename_session,
             install_pi,
+            plugins_inventory,
+            import_claude_skill,
+            import_claude_plugin,
+            remove_pi_skill,
+            mcp_inventory,
+            mcp_add,
+            mcp_remove,
+            pi_install_package,
             private_status,
             private_setup,
             private_enter,

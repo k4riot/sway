@@ -47,6 +47,8 @@ pub struct Settings {
     pub custom_tools: Vec<serde_json::Value>,
     /// The first-run "Connect providers" screen has been completed or skipped.
     pub setup_done: bool,
+    /// Per-model instructions ("provider/modelId" -> text), added to the system prompt for that model.
+    pub model_instructions: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -76,6 +78,7 @@ impl Default for Settings {
             auto_lock_minutes: 15,
             custom_tools: Vec::new(),
             setup_done: false,
+            model_instructions: Default::default(),
         }
     }
 }
@@ -91,6 +94,33 @@ fn settings_path() -> PathBuf {
 
 fn normal_settings_path() -> PathBuf {
     platform::app_config_dir().join("settings.json")
+}
+
+/// Writes the per-model instructions where Sway's pi extension reads them (the current mode's agent
+/// folder), so they apply in the GUI, in Terminal mode and after a failover switch alike.
+pub fn write_model_instructions(settings: &Settings) {
+    let map: serde_json::Map<String, serde_json::Value> = settings
+        .model_instructions
+        .iter()
+        .filter(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty())
+        .map(|(k, v)| (k.clone(), serde_json::Value::from(v.trim())))
+        .collect();
+    let path = platform::pi_agent_dir().join("sway-model-instructions.json");
+    if map.is_empty() {
+        let _ = fs::remove_file(&path);
+        return;
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&serde_json::Value::Object(map)) {
+        if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            if let Some(dir) = path.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            let tmp = path.with_extension("json.tmp");
+            if fs::write(&tmp, text).is_ok() {
+                let _ = fs::rename(&tmp, &path);
+            }
+        }
+    }
 }
 
 /// Normal mode's settings as JSON (used to seed private mode's on first setup).

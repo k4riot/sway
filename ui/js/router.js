@@ -156,7 +156,9 @@ export class Router {
     let order = route.strategy === 'cheapest' ? [...all].sort((a, b) => cost(a) - cost(b)) : all;
     if (opts.order === 'best') order = rankBest(order, opts.ctx || {});
     const ok = (m) => !tried.has(keyOf(m));
-    return order.find((m) => ok(m) && !this.coolingDown(keyOf(m))) || order.find(ok) || null;
+    // Benched models (quota gone, out of credit, just failed) are skipped. Only a refusal may retry a
+    // benched model, since refusals are about the request, not the model's availability.
+    return order.find((m) => ok(m) && !this.coolingDown(keyOf(m))) || (opts.kind === 'refusal' ? order.find(ok) : null) || null;
   }
 }
 

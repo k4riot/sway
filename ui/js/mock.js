@@ -220,6 +220,24 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'auth_set_key': { const a = JSON.parse(localStorage.getItem('mock.auth') || '[{"provider":"openai-codex","kind":"oauth","hint":""}]').filter((x) => x.provider !== args.provider); a.push({ provider: args.provider, kind: 'api_key', hint: '…' + args.key.slice(-4) }); localStorage.setItem('mock.auth', JSON.stringify(a)); return null; }
         case 'auth_remove': localStorage.setItem('mock.auth', JSON.stringify(JSON.parse(localStorage.getItem('mock.auth') || '[]').filter((x) => x.provider !== args.provider))); return null;
         case 'probe_local_models': return [{ id: 'ollama', name: 'Ollama', baseUrl: 'http://localhost:11434/v1', running: true, models: ['gemma3:12b', 'qwen2.5-coder:14b', 'qwen3:8b'] }, { id: 'lmstudio', name: 'LM Studio', baseUrl: 'http://localhost:1234/v1', running: false, models: [] }];
+        case 'plugins_inventory': return {
+          piSkills: [{ name: 'pdf', description: 'Work with PDF files', path: 'C:\\Users\\dev\\.pi\\agent\\skills\\pdf', installed: true }],
+          piPrompts: ['review', 'fix-tests'],
+          claudeSkills: [{ name: 'pdf', description: 'Work with PDF files', path: 'x/pdf', installed: true }, { name: 'brand-voice', description: 'Write in our brand voice and tone', path: 'x/brand', installed: false }],
+          claudePlugins: [
+            { name: 'frontend-design', description: 'Distinctive, production-grade UI', marketplace: 'claude-plugins-official', path: 'p1', skills: ['frontend-design'], commands: [], agents: 0, mcpServers: [], enabledInClaude: true },
+            { name: 'code-review', description: 'Multi-agent PR review', marketplace: 'claude-plugins-official', path: 'p2', skills: [], commands: ['code-review'], agents: 3, mcpServers: [], enabledInClaude: true },
+            { name: 'github', description: 'GitHub issues, PRs and repos', marketplace: 'claude-plugins-official', path: 'p3', skills: [], commands: [], agents: 0, mcpServers: ['github'], enabledInClaude: false },
+          ],
+        };
+        case 'import_claude_skill': return 'brand-voice';
+        case 'import_claude_plugin': return { skills: ['frontend-design'], prompts: [], mcpServers: [] };
+        case 'remove_pi_skill': return null;
+        case 'mcp_inventory': return JSON.parse(localStorage.getItem('mock.mcp') || 'null') || {
+          servers: [{ name: 'playwright', source: 'pi', kind: 'stdio', summary: 'cmd /c npx -y @playwright/mcp@latest', installed: true, config: {} }],
+          claude: [{ name: 'sqlite', source: 'Claude Desktop', kind: 'stdio', summary: 'uvx mcp-server-sqlite --db-path test.db', installed: false, config: { command: 'uvx' } }, { name: 'linear', source: 'Claude Code', kind: 'http', summary: 'https://mcp.linear.app/mcp', installed: false, config: { url: 'https://mcp.linear.app/mcp' } }],
+        };
+        case 'mcp_add': case 'mcp_remove': case 'pi_install_package': return null;
         case 'list_tools': return [
           { id: 'pi', name: 'pi', maker: 'Earendil', path: 'C:\\Users\\dev\\.pi\\agent\\bin\\pi.cmd', privateIsolated: true, custom: false },
           { id: 'codex', name: 'Codex CLI', maker: 'OpenAI', path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', privateIsolated: true, custom: false },
