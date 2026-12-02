@@ -186,7 +186,8 @@ show up even when your PATH is out of date. Anything else can be added with **Ad
 
 ### ✨ The details
 - Dark, light or system theme · keyboard-first (Ctrl+K palette, Ctrl+L models, Ctrl+P cycle, Ctrl+N new chat)
-- Session sidebar grouped by project · context-window meter · cost tracking
+- Session sidebar grouped by project, with a right-click menu: **Rename, Share as HTML, Fork, Delete**
+- Context-window meter · cost tracking
 - Extension UI: dialogs, notifications, status bar entries, widgets
 - `pi app` opens Sway in the current folder; plain `pi` still runs the terminal exactly as before
 

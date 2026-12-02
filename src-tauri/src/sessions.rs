@@ -244,9 +244,81 @@ pub fn trash(path: &Path) -> Result<String, String> {
     Ok(dest.to_string_lossy().into_owned())
 }
 
+/// Renames a session that isn't open in pi by appending a `session_info` entry, the same record
+/// pi's own set_session_name writes (the newest one wins when the file is read).
+pub fn rename(path: &Path, name: &str) -> Result<(), String> {
+    use std::io::Write;
+    let name = name.trim();
+    if name.chars().count() > 200 {
+        return Err("That name is too long".into());
+    }
+    let canon_root = sessions_dir().canonicalize().map_err(|e| e.to_string())?;
+    let canon = path.canonicalize().map_err(|e| e.to_string())?;
+    if !canon.starts_with(&canon_root) || canon.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+        return Err("Only session files inside the sessions folder can be renamed".into());
+    }
+    let text = fs::read_to_string(&canon).map_err(|e| e.to_string())?;
+    let parent = text
+        .lines()
+        .rev()
+        .filter(|l| !l.trim().is_empty())
+        .find_map(|l| serde_json::from_str::<Value>(l).ok().and_then(|v| str_field(&v, "id")));
+    let entry = serde_json::json!({
+        "type": "session_info",
+        "id": new_entry_id(),
+        "parentId": parent,
+        "timestamp": iso_now(),
+        "name": name,
+    });
+    let mut f = fs::OpenOptions::new().append(true).open(&canon).map_err(|e| e.to_string())?;
+    let sep = if text.ends_with('\n') || text.is_empty() { "" } else { "\n" };
+    writeln!(f, "{sep}{entry}").map_err(|e| e.to_string())
+}
+
+fn new_entry_id() -> String {
+    let b = crate::crypto::random_bytes16();
+    crate::crypto::to_hex(&b[..4])
+}
+
+/// Current UTC time as ISO 8601 with milliseconds (like JavaScript's toISOString).
+fn iso_now() -> String {
+    let d = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    iso_from_unix_ms(d.as_millis() as i64)
+}
+
+fn iso_from_unix_ms(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let millis = ms.rem_euclid(1000);
+    let days = secs.div_euclid(86_400);
+    let sod = secs.rem_euclid(86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{millis:03}Z",
+        sod / 3600,
+        sod % 3600 / 60,
+        sod % 60
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn iso_dates() {
+        assert_eq!(iso_from_unix_ms(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso_from_unix_ms(951_782_400_123), "2000-02-29T00:00:00.123Z");
+        assert_eq!(iso_from_unix_ms(1_796_196_000_000), "2026-12-02T07:20:00.000Z");
+    }
 
     #[test]
     fn parses_header_title_and_name() {

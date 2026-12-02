@@ -244,6 +244,12 @@ fn trash_session(path: String) -> Result<String, String> {
     sessions::trash(Path::new(&path))
 }
 
+/// Renames a session that isn't the open one (the open one is renamed through pi).
+#[tauri::command]
+fn rename_session(path: String, name: String) -> Result<(), String> {
+    sessions::rename(Path::new(&path), &name)
+}
+
 // ------------------------------------------------------------------ private mode
 
 #[tauri::command]
@@ -631,6 +637,7 @@ fn main() {
             pi_gen,
             list_sessions,
             trash_session,
+            rename_session,
             private_status,
             private_setup,
             private_enter,

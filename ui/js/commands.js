@@ -286,9 +286,14 @@ async function copyLast(app) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-async function exportSession(app, path) {
+export async function exportSession(app, path, { format = null } = {}) {
   const file = app.state.sessionFile;
   let target = path?.trim();
+  if (!target && format) {
+    const base = (app.state.sessionName || app.firstUserText || 'pi-session').slice(0, 60).replace(/[^\w.-]+/g, '-');
+    target = await invoke('save_file_dialog', { defaultName: `${base}.${format}`, extension: format });
+    if (!target) return;
+  }
   if (!target) {
     const choice = await picker({
       title: 'Export session',
@@ -310,7 +315,7 @@ async function exportSession(app, path) {
       const r = await app.pi.send({ type: 'export_html', outputPath: target });
       target = r?.path || target;
     }
-    toast(`Exported to ${target}`, 'success', { actions: [{ label: 'Open', run: () => invoke('open_path', { path: target }) }, { label: 'Show in folder', run: () => invoke('reveal_path', { path: target }) }] });
+    toast(`Exported to ${target}`, 'success', { timeout: 9000, actions: [{ label: 'Open', run: () => invoke('open_path', { path: target }) }, { label: 'Show in folder', run: () => invoke('reveal_path', { path: target }) }, { label: 'Copy path', run: () => copyText(target).then(() => toast('Path copied.', 'success', { timeout: 1500 })) }] });
   } catch (e) { toast(`Export failed: ${e.message || e}`, 'error'); }
 }
 

@@ -1,7 +1,10 @@
 // Sidebar: saved sessions grouped by project folder.
 
 import { invoke } from './bridge.js';
-import { h, ICONS, relTime, baseName, confirmDialog, toast } from './ui.js';
+import { h, ICONS, relTime, baseName, confirmDialog, toast, inputDialog, contextMenu } from './ui.js';
+import { pickFork, exportSession } from './commands.js';
+
+const SHARE_ICON = '<svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>';
 
 export class Sidebar {
   constructor(app) {
@@ -61,6 +64,7 @@ export class Sidebar {
           on: {
             click: () => this.openNormal(s),
             keydown: (e) => { if (e.key === 'Enter') item.click(); },
+            contextmenu: (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, [{ label: 'Open a private copy', icon: ICONS.open, run: () => this.openNormal(s) }]); },
           },
         },
         h('span.sl-title', s.name || s.title || 'Untitled'),
@@ -99,7 +103,8 @@ export class Sidebar {
           role: 'listitem', tabindex: '0', title: `${s.name || s.title || ''}\n${s.path}`,
           on: {
             click: () => { if (s.path !== this.app.state.sessionFile) this.app.openSession(s.path, s.cwd); },
-            keydown: (e) => { if (e.key === 'Enter') item.click(); },
+            keydown: (e) => { if (e.key === 'Enter') item.click(); if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); const r = item.getBoundingClientRect(); this.menu(s, r.left + 20, r.bottom - 4); } },
+            contextmenu: (e) => { e.preventDefault(); this.menu(s, e.clientX, e.clientY); },
           },
         },
         h('span.sl-title', s.name || s.title || 'Untitled'),
@@ -113,6 +118,48 @@ export class Sidebar {
       this.list.append(g);
     }
   }
+
+  /** Right-click menu for a chat: Rename, Share, Fork, Delete. */
+  menu(s, x, y) {
+    const isOpen = s.path === this.app.state.sessionFile;
+    contextMenu(x, y, [
+      { label: 'Rename', icon: ICONS.edit, run: () => this.rename(s) },
+      { label: 'Share as HTML…', icon: SHARE_ICON, run: () => this.share(s) },
+      { label: 'Fork from a message…', icon: ICONS.fork, run: () => this.fork(s) },
+      'sep',
+      { label: isOpen ? 'Delete (switch chats first)' : 'Delete', icon: ICONS.trash, danger: true, disabled: isOpen, run: () => this.remove(s) },
+    ]);
+  }
+
+  async rename(s) {
+    const name = await inputDialog({ title: 'Rename chat', value: s.name || s.title || '', placeholder: 'Chat name', okLabel: 'Rename' });
+    if (name == null) return;
+    try {
+      if (s.path === this.app.state.sessionFile) {
+        await this.app.pi.send({ type: 'set_session_name', name: name.trim() });
+        this.app.state.sessionName = name.trim() || null;
+        this.app.updateTitle();
+      } else {
+        await invoke('rename_session', { path: s.path, name: name.trim() });
+      }
+      s.name = name.trim() || null;
+      this.render();
+      this.refreshSoon(300);
+    } catch (e) { toast(String(e.message || e), 'error'); }
+  }
+
+  /** Opens the chat if needed (pi works on the open session), then runs `fn`. */
+  async withOpen(s, fn) {
+    if (s.path !== this.app.state.sessionFile) {
+      await this.app.openSession(s.path, s.cwd);
+      if (this.app.state.sessionFile !== s.path) return; // switch cancelled
+    }
+    await fn();
+  }
+
+  share(s) { return this.withOpen(s, () => exportSession(this.app, null, { format: 'html' })); }
+
+  fork(s) { return this.withOpen(s, () => pickFork(this.app)); }
 
   async remove(s) {
     if (s.path === this.app.state.sessionFile) { toast("Can't delete the open session. Switch to another chat first.", 'warning'); return; }

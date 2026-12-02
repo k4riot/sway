@@ -938,6 +938,15 @@ class App {
     on('btn-terminal', () => (this.term ? this.term.term?.focus() : this.launcher.show()));
     on('btn-brain', () => this.brain.show());
     on('btn-private', () => this.private.toggle());
+    // No browser menu (Back / Refresh / Save as / Print): Sway shows its own menus. Text boxes and
+    // selected text keep the native one so copy and paste still work.
+    document.addEventListener('contextmenu', (e) => {
+      if (e.defaultPrevented) return;
+      const t = e.target;
+      const editable = t?.closest?.('input, textarea, [contenteditable=""], [contenteditable="true"], .xterm');
+      const selected = String(window.getSelection?.() || '').trim().length > 0;
+      if (!editable && !selected) e.preventDefault();
+    });
     on('btn-lock', () => this.private.lock());
     on('routing-chip', () => openRouting(this));
     on('btn-tree', () => showTree(this));
