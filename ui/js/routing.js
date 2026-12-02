@@ -73,6 +73,19 @@ export async function openRouting(app, opts = {}) {
   }
 
   // ---------------------------------------------------------------- failover
+  /** Advisor: a stronger model that reviews before "done" and when the same error repeats. */
+  function advisorRow() {
+    const cur = app.advisorCfg();
+    const sel = h('select', h('option', { value: '' }, 'No advisor'), ...models.map((m) => h('option', { value: `${m.provider}/${m.id}`, selected: `${m.provider}/${m.id}` === cur.model }, `${m.name || m.id} · ${m.provider}`)));
+    const save = (patch) => app.updateSettings({ advisor: { ...app.advisorCfg(), ...patch } }).then(() => app.live?.render());
+    sel.addEventListener('change', () => save({ model: sel.value }));
+    return h('div',
+      h('div.field', { style: { margin: '6px 0 8px' } }, sel,
+        h('div.help', 'Your model builds; the advisor only reviews and gives advice, so it barely uses its quota. Pick your strongest model here. Watch it work in the Live view.')),
+      toggleRow('Review before done', 'After a request that changed files, the advisor checks the diff and signs off or lists fixes for your model to apply', cur.onDone, (v) => save({ onDone: v })),
+      toggleRow('Step in on repeated errors', 'When the same error happens twice, the advisor diagnoses it and tells your model what to change', cur.onRepeat, (v) => save({ onRepeat: v })));
+  }
+
   function failoverTab() {
     const cfg = { ...app.failoverCfg(), models: [...app.failoverCfg().models] };
     const selected = new Set(cfg.models);
@@ -98,6 +111,8 @@ export async function openRouting(app, opts = {}) {
       toggleRow('Switch back to my model', 'Return to your selected model as soon as it works again', cfg.switchBack, (v) => { cfg.switchBack = v; }),
       toggleRow('Switch accounts first', 'With several accounts for a provider, a limit moves to the next account on the same model before changing model', cfg.accounts, (v) => { cfg.accounts = v; }),
       toggleRow('Use my other models when all of these are out', 'If every backup is out of quota or credit, keep going on another connected model instead of stopping (free and subscription first)', cfg.overflow, (v) => { cfg.overflow = v; }),
+      h('div.settings-sec', 'Advisor'),
+      advisorRow(),
       h('div.settings-sec', 'Model order'),
       h('div.field', { style: { margin: '6px 0 10px' } },
         seg([['best', 'Auto (best suited)'], ['list', 'Manual (my order)']], cfg.order, (v) => { cfg.order = v; order.set(cfg.models, { manual: v === 'list' }); }),

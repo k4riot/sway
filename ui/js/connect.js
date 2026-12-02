@@ -32,6 +32,7 @@ const SUBSCRIPTIONS = [
 
 /** OpenAI-compatible gateways: connecting loads their live model list with your key. */
 const GATEWAYS = [
+  { id: 'unleashedapi', name: 'UnleashedAPI', sub: 'Uncensored DeepSeek V4.1 Flash · free tier, no card (≈1,000 requests a day)', base: 'https://api.unleashedapi.com/v1', url: 'https://unleashedapi.com/get-started.html' },
   { id: 'magmarouter', name: 'MagmaRouter', sub: 'Uncensored & abliterated open models · pay as you go', base: 'https://api.magmarouter.com/v1', url: 'https://docs.magmarouter.com/keys/' },
   { id: 'outrun', name: 'Outrun', sub: 'Claude, GPT, Gemini, Grok and open models · prepaid', base: 'https://api.outrun.to/v1', url: 'https://outrun.to/api-keys' },
 ];

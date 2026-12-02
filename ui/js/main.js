@@ -18,6 +18,7 @@ import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView } from './connect.js';
 import { PluginsView } from './plugins.js';
 import { GraphView } from './graphify.js';
+import { LiveView } from './live.js';
 import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, retryAfterMs } from './router.js';
 
 class App {
@@ -62,6 +63,8 @@ class App {
     this.progress = new ProgressPanel(this);
     this.brain = new BrainView(this);
     this.graph = new GraphView(this);
+    this.live = new LiveView(this);
+    this.advisor = { phase: null, reason: '', calls: 0, signoffs: 0, lastAdvice: '', leadKey: '', run: { edits: 0, errs: new Map(), repeat: null, reviewed: false } };
     this.launcher = new TerminalLauncher(this);
     this.connect = new ConnectView(this);
     this.pluginsView = new PluginsView(this);
@@ -385,6 +388,95 @@ class App {
     } catch (e) { toast(`Couldn't switch account: ${e}`, 'error'); return null; }
   }
 
+  // ---------------------------------------------------------------- advisor (reviews at checkpoints)
+  advisorCfg() {
+    const a = this.settings.advisor && typeof this.settings.advisor === 'object' ? this.settings.advisor : {};
+    return { model: a.model || '', onDone: a.onDone !== false, onRepeat: a.onRepeat !== false };
+  }
+
+  advisorModel() {
+    const k = this.advisorCfg().model;
+    return k ? (this.modelsCache?.all || []).find((m) => keyOf(m) === k) || null : null;
+  }
+
+  /** Counts edits and repeated tool errors for the current request. */
+  #advisorObserve(ev) {
+    if (ev.type !== 'tool_execution_end' || this.advisor.phase === 'advisor') return;
+    const run = this.advisor.run;
+    const name = String(ev.toolName || '').toLowerCase();
+    if (!ev.isError && /^(edit|write|multiedit|apply_patch)$/.test(name)) run.edits++;
+    if (ev.isError) {
+      const r = ev.result;
+      const text = (typeof r === 'string' ? r : (r?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join(' ')).replace(/\s+/g, ' ').trim();
+      const key = name + ':' + text.replace(/\d+/g, '#').slice(0, 120);
+      const n = (run.errs.get(key) || 0) + 1;
+      run.errs.set(key, n);
+      if (n >= 2 && !run.repeat) run.repeat = `${ev.toolName}: ${text.slice(0, 300)}`;
+    }
+  }
+
+  /** After a run: hand the work to the advisor (before done / same error twice), then back to the lead. */
+  async #advisorCheckpoint() {
+    const a = this.advisor;
+    const cfg = this.advisorCfg();
+    const advModel = this.advisorModel();
+    if (a.phase === 'advisor') {
+      const text = (this.lastAssistant?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
+      a.calls++;
+      a.lastAdvice = text.replace(/\s+/g, ' ').slice(0, 300);
+      await this.#advisorRestoreLead();
+      if (/\bSIGN[- ]?OFF\b/i.test(text)) {
+        a.signoffs++;
+        a.phase = null;
+        this.transcript.routeNote(`${advModel?.name || 'Advisor'} signed off`, text.replace(/\bSIGN[- ]?OFF\b[:.\s-]*/i, '').slice(0, 140), 'info');
+        this.live.onAdvisor('signed off');
+        return;
+      }
+      a.phase = 'apply';
+      this.live.onAdvisor('advice sent, back to lead');
+      this.transcript.routeNote(`Back to ${this.state.model?.name || 'the lead'}`, 'applying the advisor\'s advice', 'info');
+      try { await this.pi.send({ type: 'prompt', message: `Apply the advisor's advice above (from ${advModel?.name || 'the advisor'}). Make the fixes, then verify them (run the relevant tests or checks). Don't ask me first.` }); } catch (e) { toast(e.message, 'error'); a.phase = null; }
+      return;
+    }
+    if (a.phase === 'apply') { a.phase = null; this.live.render(); return; }
+    if (!advModel || !cfg.model || a.run.reviewed || keyOf(this.state.model) === cfg.model) return;
+    const reason = a.run.repeat && cfg.onRepeat ? 'repeat' : a.run.edits > 0 && cfg.onDone ? 'done' : null;
+    if (!reason) return;
+    a.run.reviewed = true;
+    a.phase = 'advisor';
+    a.reason = reason;
+    a.leadKey = keyOf(this.state.model);
+    try {
+      const r = await this.pi.send({ type: 'set_model', provider: advModel.provider, modelId: advModel.id });
+      this.setModelState(r || advModel);
+    } catch (e) { a.phase = null; toast(`Advisor: ${e.message}`, 'warning'); return; }
+    this.transcript.routeNote(`${advModel.name || advModel.id} reviewing as advisor`, reason === 'done' ? 'before calling it done' : 'the same error happened twice', 'info');
+    this.live.onAdvisor(reason === 'done' ? 'before done · reading the session' : 'same error ×2 · diagnosing');
+    const message = reason === 'done'
+      ? 'ADVISOR REVIEW. You are now the advisor for this session; another model (the lead) did the work above. Review the changes made for my last request: read the relevant files and run read-only checks such as `git diff` or the tests if useful. Do NOT edit files or run commands that change anything. If the work is correct and complete, reply with "SIGN-OFF" and one line saying why. Otherwise reply with a short numbered list of the concrete fixes the lead must make.'
+      : `ADVISOR. You are now the advisor for this session; the lead model hit the same error twice:\n\n${a.run.repeat}\n\nDiagnose the root cause from the conversation and the code (read-only: do NOT edit files). Reply with precise advice the lead can apply: what is wrong and exactly what to change.`;
+    try { await this.pi.send({ type: 'prompt', message }); } catch (e) { toast(e.message, 'error'); await this.#advisorRestoreLead(); a.phase = null; }
+  }
+
+  async #advisorRestoreLead() {
+    const k = this.advisor.leadKey;
+    if (!k || keyOf(this.state.model) === k) return;
+    const m = (this.modelsCache?.all || []).find((x) => keyOf(x) === k);
+    if (!m) return;
+    try { const r = await this.pi.send({ type: 'set_model', provider: m.provider, modelId: m.id }); this.setModelState(r || m); } catch { /* keep going */ }
+  }
+
+  async #advisorAbandon(why) {
+    if (!this.advisor.phase) return;
+    const was = this.advisor.phase;
+    this.advisor.phase = null;
+    if (was === 'advisor') {
+      await this.#advisorRestoreLead();
+      this.transcript.routeNote('Advisor skipped', why, 'warn');
+      this.live.onAdvisor('skipped · ' + why);
+    }
+  }
+
   /**
    * Where failover goes once the whole chain is out (quota, credit): your other connected models.
    * Free and subscription ones first, then paid; best suited to the task within each group.
@@ -602,6 +694,8 @@ class App {
   // ================================================================ events from pi
   #onEvent(ev) {
     const t = this.transcript;
+    this.live.onEvent(ev);
+    this.#advisorObserve(ev);
     switch (ev.type) {
       case 'agent_start':
         this.state.isStreaming = true;
@@ -619,13 +713,16 @@ class App {
         this.sidebar.refreshSoon();
         this.progress.render();
         if (!document.hasFocus() && !ev.aborted) this.#flash();
+        if (this.advisor.phase === 'advisor' && (this.routeErr || ev.aborted)) { this.#advisorAbandon(ev.aborted ? 'stopped' : 'unavailable'); this.routeErr = null; break; }
         if ((!ev.aborted || this.retryAborted) && this.routeErr) { this.retryAborted = false; this.#routeFallback(errorKind(this.routeErr), this.routeErr); }
         else if (!ev.aborted && this.routeRun && isRefusal(this.lastAssistant)) this.#routeFallback('refusal', 'refused the task');
         else {
           this.routeErr = null;
           // A model that just worked is healthy again: lift any bench on it.
           if (!ev.aborted && this.state.model) this.router.clearCooldown(keyOf(this.state.model));
+          if (!ev.aborted) this.#advisorCheckpoint();
         }
+        this.live.render();
         break;
       case 'message_start': {
         const m = ev.message || {};
@@ -797,6 +894,10 @@ class App {
     if (!this.state.running) {
       toast('pi is not running.', 'error', { actions: [{ label: 'Restart', run: () => this.restart({ cwd: this.state.cwd, session: this.state.sessionFile }) }] });
       throw new Error('not running');
+    }
+    if (!this.state.isStreaming && !String(message).startsWith('/')) {
+      if (this.advisor.phase) await this.#advisorAbandon('you sent a new message');
+      this.advisor.run = { edits: 0, errs: new Map(), repeat: null, reviewed: false };
     }
     if (!this.state.isStreaming && (await this.#routeFor(message, images)) === false && !String(message).startsWith('/')) return;
     const cmd = { type: 'prompt', message };
@@ -1065,6 +1166,7 @@ class App {
     on('btn-terminal', () => (this.term ? this.term.term?.focus() : this.launcher.show()));
     on('btn-brain', () => { this.graph.close(); this.brain.show(); });
     on('btn-graph', () => this.graph.show());
+    on('btn-live', () => this.live.toggle());
     on('btn-graph-sb', () => this.graph.show());
     on('btn-private', () => this.private.toggle());
     on('btn-plugins', () => (this.pluginsView.open ? this.pluginsView.close() : this.pluginsView.show()));

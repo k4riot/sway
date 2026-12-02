@@ -338,6 +338,7 @@ export class Transcript {
 
   /** Small inline note for auto-route decisions ("Routed to X · quick task"). */
   routeNote(text, reason, kind = 'info') {
+    this.app?.live?.onRoute(text, reason, kind);
     return this.add(h('div.route-note.' + kind,
       h('span', { html: '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M8.5 6H11a3 3 0 0 1 3 3 3 3 0 0 0 3 3M8.5 18H11a3 3 0 0 0 3-3 3 3 0 0 1 3-3"/></svg>' }),
       h('span.rn-text', text), reason ? h('span.rn-reason', reason) : null));

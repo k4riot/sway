@@ -16,6 +16,7 @@ export const BUILTINS = [
   { name: 'thinking', args: '[level]', desc: 'Set the thinking level', run: (app, a) => (a ? setThinking(app, a) : pickThinking(app)) },
   { name: 'settings', desc: 'Open settings', run: (app) => openSettings(app) },
   { name: 'scoped-models', desc: 'Configure models used for cycling (terminal)', terminal: true, run: (app) => app.handoff('Run /scoped-models there.') },
+  { name: 'live', desc: 'Live view: lead, router, tools and advisor at work', keywords: 'live dashboard advisor tree swarm', run: (app) => app.live.toggle() },
   { name: 'graph', args: '[update]', desc: 'Knowledge graph of this project (Graphify)', keywords: 'graphify knowledge graph code map architecture', run: async (app, a) => { if (!app.graph.open) await app.graph.show(); if (a === 'update') app.graph.build_(false); } },
   { name: 'plugins', desc: 'Connectors, skills and plugins (like Claude\'s)', run: (app) => app.pluginsView.show('all') },
   { name: 'connectors', desc: 'MCP connectors: Notion, GitHub, Figma, Stripe… and your Claude ones', run: (app) => app.pluginsView.show('connectors') },
