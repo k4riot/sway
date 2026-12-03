@@ -176,8 +176,8 @@ pub fn run(settings: &config::Settings) -> Vec<Check> {
     out
 }
 
-const PY: &str = "winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements";
-const HUB: &str = "py -3 -m pip install --user cli-anything-hub";
+const PY: &str = "winget install --id Python.Python.3.13 -e --scope user --accept-source-agreements --accept-package-agreements --override \"/quiet InstallAllUsers=0 PrependPath=1 Include_pip=1 Include_launcher=1\"";
+const HUB: &str = "py -3.13 -m pip install --user --upgrade cli-anything-hub";
 
 /// Runs install steps in a visible PowerShell window (so you see progress and any prompt). PATH is reloaded
 /// after each step, so a tool installed in step one is found in step two.

@@ -6,6 +6,13 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.8.3 · 2026-12-03
+
+### Fixed
+- **Python install in the self-test.** Fix now installs Python 3.13 for your user (not 3.12), so it works even
+  when Windows still has a broken 3.12 registered whose files are gone (winget then refuses to reinstall
+  it with "already installed"). CLI-Hub then installs with that Python.
+
 ## 0.8.2 · 2026-12-03
 
 ### Fixed

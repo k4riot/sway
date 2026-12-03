@@ -190,7 +190,7 @@ fn install_cli_anything() -> Result<String, String> {
 
 /// CLI-Hub (the `cli-hub` package manager for ready-made agent CLIs), through pip.
 fn install_cli_hub() -> Result<String, String> {
-    let (exe, pre) = python().ok_or("Python 3 isn't installed, and CLI-Hub needs it. Install it (winget install --id Python.Python.3.12 -e), then try again.")?;
+    let (exe, pre) = python().ok_or("Python 3 isn't installed, and CLI-Hub needs it. Install it (winget install --id Python.Python.3.13 -e --scope user), then try again.")?;
     let mut c = Command::new(&exe);
     c.args(&pre).args(["-m", "pip", "install", "--user", "--upgrade", "cli-anything-hub"]);
     run(&mut c).map_err(|e| format!("`pip install cli-anything-hub` failed: {e}"))?;
