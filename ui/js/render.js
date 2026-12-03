@@ -1,6 +1,7 @@
 // Rendering: markdown (GFM tables, code, media), tool cards, rich `display` cards.
 
 import { marked } from '../vendor/marked/marked.js';
+import { toolCat } from './activity.js';
 import DOMPurify from '../vendor/purify.es.mjs';
 import { fileSrc, invoke } from './bridge.js';
 import { h, ICONS, copyText, lightbox, toast, baseName, fmtBytes } from './ui.js';
@@ -406,7 +407,7 @@ export class ToolCard {
       h('span.tool-icon', { html: TOOL_ICON[name] || (name.startsWith('brain_') ? TOOL_ICON.brain_learn : TOOL_ICON.default) }),
       h('span.tool-name', nice), this.sumEl, this.statusEl, h('span', { html: ICONS.chevron }));
     this.body = h('div.tool-body');
-    this.el = h('div.tool', { 'data-status': 'pending', 'data-tool': name }, this.head, this.body);
+    this.el = h('div.tool', { 'data-status': 'pending', 'data-tool': name, 'data-cat': toolCat(name), 'data-call': id }, this.head, this.body);
     if (name === 'display') this.el.classList.add('rich-tool');
     this.head.addEventListener('click', () => { this.userToggled = true; this.toggle(); });
     this.setOpen(expand);

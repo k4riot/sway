@@ -23,6 +23,7 @@ export const BUILTINS = [
   { name: 'usage', desc: 'Usage meter: tokens today, limits hit, resets and accounts', keywords: 'quota limits meter tokens cost accounts', run: (app) => app.insights.showUsage() },
   { name: 'voice', desc: 'Talk instead of typing (Windows voice typing)', keywords: 'mic dictate speech talk', run: (app) => app.voice() },
   { name: 'update', desc: 'Check for a newer Sway', run: (app) => app.checkUpdate(true) },
+  { name: 'activity', desc: 'Everything that happened in this task, color-coded and searchable', run: (app) => app.activity.toggle(true) },
   { name: 'browser', desc: 'Sway browser & accounts: sign in once so the AI can use your accounts', run: (app) => app.showBrowser() },
   { name: 'accounts', desc: 'Same as /browser', run: (app) => app.showBrowser() },
   { name: 'live', desc: 'Live view: lead, router, tools and advisor at work', keywords: 'live dashboard advisor tree swarm', run: (app) => app.live.toggle() },

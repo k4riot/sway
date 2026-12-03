@@ -13,6 +13,9 @@ import { BrainView } from './brain.js';
 import { isListed, setSubscriptionProviders, isSubscription } from './modelui.js';
 import { PrivateMode, SWITCH_KEY } from './private.js';
 import { openRouting, routingSummary } from './routing.js';
+import { Activity } from './activity.js';
+
+const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
@@ -84,6 +87,7 @@ class App {
     this.pi.stderrHandler = (line) => { this.stderr.push(line); if (this.stderr.length > 200) this.stderr.shift(); };
     this.pi.exitHandler = (p) => this.#onExit(p);
     this.pi.uiHandler = (req) => this.#onUiRequest(req);
+    this.activity = new Activity(this);
     this.pi.onEvent((rec) => this.#onEvent(rec));
     await this.pi.attach();
 
@@ -951,17 +955,30 @@ class App {
   #onEvent(ev) {
     const t = this.transcript;
     this.live.onEvent(ev);
+    this.activity?.onEvent(ev);
     this.#advisorObserve(ev);
     this.#loopGuard(ev);
     if (ev.type === 'tool_execution_start') (this.runTools ||= []).push({ name: ev.toolName, cmd: ev.args?.command ? String(ev.args.command).slice(0, 120) : ev.args?.path ? String(ev.args.path).slice(0, 120) : '' });
     switch (ev.type) {
       case 'agent_start':
+        this.runStart = Date.now();
+        this.runToolCount = 0;
+        this.runErrCount = 0;
+        if (this.settings.showLifecycle !== false) t.lifecycle('start', `Started${this.state.model ? ` · ${this.state.model.name || this.state.model.id}` : ''}`);
         this.state.isStreaming = true;
         this.composer.refresh();
         this.setStatus('Working…', 'busy');
         t.setWorking(true);
         break;
-      case 'agent_settled':
+      case 'agent_settled': {
+        const secs = this.runStart ? Math.round((Date.now() - this.runStart) / 1000) : 0;
+        const sum = `${secs}s · ${this.runToolCount || 0} tool${this.runToolCount === 1 ? '' : 's'}${this.runErrCount ? ` · ${this.runErrCount} error${this.runErrCount === 1 ? '' : 's'}` : ''}`;
+        if (this.settings.showLifecycle !== false) {
+          if (ev.aborted) t.lifecycle('stop', 'Stopped', sum);
+          else if (this.routeErr) t.lifecycle('err', 'Ended with an error', one(this.routeErr));
+          else t.lifecycle(this.runErrCount ? 'warn' : 'ok', this.runErrCount ? 'Finished · some tools failed' : 'Finished', sum);
+        }
+      }
         this.state.isStreaming = false;
         t.setWorking(false);
         this.composer.refresh();
@@ -1007,11 +1024,13 @@ class App {
         else if (ev.message?.role === 'toolResult') t.addMessage(ev.message);
         break;
       case 'tool_execution_start':
+        this.runToolCount = (this.runToolCount || 0) + 1;
         t.toolStart(ev);
         this.progress.observeToolCall({ name: ev.toolName, arguments: ev.args });
         break;
       case 'tool_execution_update': t.toolUpdate(ev); break;
       case 'tool_execution_end':
+        if (ev.isError) this.runErrCount = (this.runErrCount || 0) + 1;
         t.toolEnd(ev);
         if (String(ev.toolName).startsWith('brain_') && this.brain.open) setTimeout(() => this.brain.refresh(), 300);
         break;
@@ -1445,6 +1464,7 @@ class App {
     on('btn-brain', () => { this.graph.close(); this.brain.show(); });
     on('btn-graph', () => this.graph.show());
     on('btn-live', () => this.live.toggle());
+    on('btn-activity', () => this.activity.toggle());
     on('btn-graph-sb', () => this.graph.show());
     on('btn-private', () => this.private.toggle());
     on('btn-plugins', () => (this.pluginsView.open ? this.pluginsView.close() : this.pluginsView.show()));

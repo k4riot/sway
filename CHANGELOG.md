@@ -6,6 +6,29 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.4.0 · 2026-12-03
+
+### ✨ Highlights
+- **The AI can use your PC.** A new `computer` tool sees the screen and uses the mouse, keyboard, windows
+  and apps like a person: click, double/right-click, drag, scroll, type, shortcuts (`win+r`, `ctrl+s`…),
+  open any app, file, folder or URL, focus/minimize/maximize/close windows, and the clipboard. It reads a
+  window's buttons and fields by name through Windows UI Automation, so it clicks exactly instead of guessing
+  pixels, and it works for text-only models too. Emergency stop: move your mouse into the top-left corner.
+  (Windows; nothing to install, it uses the compiler built into Windows.)
+- **Color-coded output.** Thinking is violet; tool cards get a color per kind (reads blue, edits amber, shell
+  green, web indigo, PC pink, questions gold) and pulse while running; failed tools turn red. Every run is
+  bracketed by **Started** and **Finished / Stopped / Error** markers with time, tool count and errors.
+- **Activity panel** (header button, `Ctrl+Shift+A`, `/activity`). Everything that happened during the task
+  in one timeline: thinking, every tool call with its full input and output, answers, errors, routing and
+  retries. Filter by kind, search, jump to the spot in the chat, copy or export the log, and stop the run.
+
+### Fixed
+- **Attachments** show as clickable file chips on your message (click to open, right-click to show in
+  folder) instead of a raw `[Attached file: …]` line and the file's whole contents.
+- **Missing tools get installed, not skipped.** The work standard tells models to install what's missing
+  (winget, npm, pip, cargo…) and try another way if that fails; the brain fails any answer that skipped a
+  build or check because something wasn't installed.
+
 ## 0.3.0 · 2026-12-03
 
 ### ✨ Highlights
