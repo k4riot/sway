@@ -582,6 +582,15 @@ pub(crate) fn run_powershell(script: &str) -> Result<(), String> {
     }
 }
 
+/// Runs a hidden PowerShell script and returns its standard output (None on failure).
+pub(crate) fn run_powershell_capture(script: &str) -> Option<String> {
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+    platform::hide_console(&mut cmd);
+    let out = cmd.output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// Anthropic's official Claude plugin marketplace (cached for 12 hours).
 pub fn marketplace(force: bool) -> Result<Value, String> {
     let file = cache_dir().join("claude-plugins-official.json");

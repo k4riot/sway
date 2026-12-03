@@ -165,7 +165,7 @@ fn strip_think(text: &str) -> String {
 
 /// One short, JSON-only chat with a local Ollama model: the "brain" that routes work to the other
 /// models. It gets a small prompt of its own (never pi's full agent context), so it stays fast.
-pub fn brain_chat(port: u16, model: &str, system: &str, user: &str, max_tokens: u32) -> Result<String, String> {
+pub fn brain_chat(port: u16, model: &str, system: &str, user: &str, max_tokens: u32, json_mode: bool) -> Result<String, String> {
     let make = |think: bool| {
         let mut v = serde_json::json!({
             "model": model,
@@ -173,10 +173,16 @@ pub fn brain_chat(port: u16, model: &str, system: &str, user: &str, max_tokens: 
             "format": "json",
             "keep_alive": "30m",
             "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }],
-            "options": { "temperature": 0.1, "num_predict": max_tokens.clamp(32, 2048), "num_ctx": 8192 },
+            "options": { "temperature": 0.1, "num_predict": max_tokens.clamp(32, 4096), "num_ctx": 8192 },
         });
         if !think {
             v["think"] = Value::Bool(false);
+        }
+        if !json_mode {
+            if let Some(o) = v.as_object_mut() {
+                o.remove("format");
+            }
+            v["options"]["temperature"] = serde_json::json!(0.6);
         }
         v.to_string()
     };

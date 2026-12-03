@@ -12,6 +12,8 @@ mod models_cfg;
 mod platform;
 mod plugins;
 mod graphify;
+mod gitops;
+mod swarm;
 mod accounts;
 mod private;
 mod providers;
@@ -36,6 +38,7 @@ use rpc::PiManager;
 
 struct AppState {
     pi: PiManager,
+    swarm: swarm::Swarm,
     pty: pty::PtyManager,
     launch: LaunchArgs,
     settings: Mutex<Settings>,
@@ -280,6 +283,140 @@ fn remove_pi_skill(name: String) -> Result<(), String> {
 #[tauri::command]
 async fn mcp_inventory() -> Result<Value, String> {
     Ok(serde_json::json!({ "servers": plugins::mcp_list(), "claude": plugins::claude_mcp() }))
+}
+
+// ------------------------------------------------------------------ rewind (checkpoints)
+
+fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> impl std::future::Future<Output = Result<T, String>> {
+    async move { tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())? }
+}
+
+#[tauri::command]
+async fn checkpoint_create(cwd: String, label: String) -> Result<Option<gitops::Checkpoint>, String> {
+    blocking(move || gitops::checkpoint_create(Path::new(&cwd), &label)).await
+}
+
+#[tauri::command]
+async fn checkpoint_list(cwd: String) -> Result<Vec<gitops::Checkpoint>, String> {
+    blocking(move || gitops::checkpoint_list(Path::new(&cwd))).await
+}
+
+#[tauri::command]
+async fn checkpoint_restore(cwd: String, id: String) -> Result<usize, String> {
+    blocking(move || gitops::checkpoint_restore(Path::new(&cwd), &id)).await
+}
+
+#[tauri::command]
+async fn checkpoint_diff(cwd: String, id: String) -> Result<Vec<String>, String> {
+    blocking(move || gitops::checkpoint_diff(Path::new(&cwd), &id)).await
+}
+
+// ------------------------------------------------------------------ parallel agents (swarm)
+
+#[tauri::command]
+async fn repo_info(cwd: String) -> Result<gitops::RepoInfo, String> {
+    blocking(move || gitops::repo_info(Path::new(&cwd))).await
+}
+
+#[tauri::command]
+async fn repo_init(cwd: String) -> Result<(), String> {
+    blocking(move || gitops::repo_init(Path::new(&cwd))).await
+}
+
+#[tauri::command]
+async fn swarm_base(cwd: String) -> Result<String, String> {
+    blocking(move || gitops::swarm_base(Path::new(&cwd))).await
+}
+
+#[tauri::command]
+async fn swarm_worktree_add(cwd: String, id: String, base: String) -> Result<String, String> {
+    blocking(move || gitops::worktree_add(Path::new(&cwd), &id, &base)).await
+}
+
+#[tauri::command]
+async fn swarm_merge(cwd: String, id: String, base: String) -> Result<gitops::MergeResult, String> {
+    blocking(move || gitops::worktree_merge(Path::new(&cwd), &id, &base)).await
+}
+
+#[tauri::command]
+async fn swarm_worktree_remove(cwd: String, id: String) -> Result<(), String> {
+    blocking(move || gitops::worktree_remove(Path::new(&cwd), &id)).await
+}
+
+/// Starts one agent (a separate pi) in `cwd`, which must be one of Sway's swarm worktrees.
+#[tauri::command]
+fn swarm_start(app: AppHandle, state: State<'_, AppState>, id: String, cwd: String, project: String) -> Result<(), String> {
+    let root = gitops::swarm_root(Path::new(&project));
+    let dir = PathBuf::from(&cwd);
+    if !dir.starts_with(&root) || !dir.is_dir() {
+        return Err("Agents only run inside Sway's own working copies".into());
+    }
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let pi = config::find_pi(&settings).ok_or("Couldn't find pi")?;
+    private::sync_auth();
+    let mut args: Vec<String> = vec!["--mode".into(), "rpc".into(), "--no-session".into()];
+    args.extend(settings.pi_args.iter().filter(|a| !a.trim().is_empty()).cloned());
+    state.swarm.start(&app, &id, &pi, &args, &dir)
+}
+
+#[tauri::command]
+fn swarm_send(state: State<'_, AppState>, id: String, line: String) -> Result<(), String> {
+    state.swarm.send(&id, &line)
+}
+
+#[tauri::command]
+async fn swarm_stop(state: State<'_, AppState>, id: Option<String>) -> Result<(), String> {
+    match id {
+        Some(id) => state.swarm.stop(&id),
+        None => state.swarm.stop_all(),
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ updates and voice
+
+/// Latest published release on GitHub: { tag, url, notes } (None when it can't be checked).
+#[tauri::command]
+async fn update_check() -> Option<Value> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let url = "https://api.github.com/repos/k4riot/sway/releases/latest";
+        let body = if cfg!(windows) {
+            plugins::run_powershell_capture(&format!(
+                "$ProgressPreference='SilentlyContinue'; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 -Headers @{{'User-Agent'='Sway'}} '{url}').Content"
+            ))
+        } else {
+            rpc::run_capture("curl", &["-fsSL".into(), "-m".into(), "8".into(), "-H".into(), "User-Agent: Sway".into(), url.into()], std::time::Duration::from_secs(10))
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+        }?;
+        let v: Value = serde_json::from_str(&body).ok()?;
+        let tag = v.get("tag_name")?.as_str()?.to_string();
+        Some(json!({
+            "tag": tag,
+            "url": v.get("html_url").and_then(Value::as_str).unwrap_or("https://github.com/k4riot/sway/releases"),
+            "notes": v.get("body").and_then(Value::as_str).unwrap_or("").chars().take(1200).collect::<String>(),
+            "current": env!("CARGO_PKG_VERSION"),
+        }))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Starts Windows voice typing (Win+H) into whatever has focus (the message box).
+#[tauri::command]
+async fn voice_type() -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("Voice typing uses Windows' built-in dictation. On this system, use your OS dictation shortcut.".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        plugins::run_powershell(
+            r#"Add-Type -Namespace SwayVoice -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte v, byte s, uint f, System.UIntPtr e);'
+[SwayVoice.K]::keybd_event(0x5B,0,0,[UIntPtr]::Zero); [SwayVoice.K]::keybd_event(0x48,0,0,[UIntPtr]::Zero)
+[SwayVoice.K]::keybd_event(0x48,0,2,[UIntPtr]::Zero); [SwayVoice.K]::keybd_event(0x5B,0,2,[UIntPtr]::Zero)"#,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // ------------------------------------------------------------------ graphify (knowledge graphs)
@@ -746,8 +883,8 @@ fn local_model_setup(model: String, ctx: u32) -> Result<(), String> {
 /// Asks the local "brain" model (Ollama) a short JSON question: which model gets the work, or
 /// whether a result is good enough.
 #[tauri::command]
-async fn brain_chat(model: String, system: String, user: String, max_tokens: Option<u32>, port: Option<u16>) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || providers::brain_chat(port.unwrap_or(11434), &model, &system, &user, max_tokens.unwrap_or(256)))
+async fn brain_chat(model: String, system: String, user: String, max_tokens: Option<u32>, port: Option<u16>, json: Option<bool>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || providers::brain_chat(port.unwrap_or(11434), &model, &system, &user, max_tokens.unwrap_or(256), json.unwrap_or(true)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -829,6 +966,7 @@ fn pty_kill(state: State<'_, AppState>, id: u32) {
 #[tauri::command]
 fn quit_app(app: AppHandle, state: State<'_, AppState>) {
     state.pty.kill_all();
+    state.swarm.stop_all();
     state.pi.stop();
     app.exit(0);
 }
@@ -840,6 +978,7 @@ fn main() {
     let launch = parse_args(&settings);
     let state = AppState {
         pi: PiManager::new(),
+        swarm: swarm::Swarm::default(),
         pty: pty::PtyManager::new(),
         launch,
         settings: Mutex::new(settings),
@@ -928,12 +1067,28 @@ fn main() {
             pty_resize,
             pty_kill,
             quit_app,
+            checkpoint_create,
+            checkpoint_list,
+            checkpoint_restore,
+            checkpoint_diff,
+            repo_info,
+            repo_init,
+            swarm_base,
+            swarm_worktree_add,
+            swarm_merge,
+            swarm_worktree_remove,
+            swarm_start,
+            swarm_send,
+            swarm_stop,
+            update_check,
+            voice_type,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Pi")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<AppState>().pty.kill_all();
+                app.state::<AppState>().swarm.stop_all();
                 app.state::<AppState>().pi.stop();
             }
         });
