@@ -376,8 +376,30 @@ function codeBlock(text, lang, maxLines = 400) {
   return frag;
 }
 
+// Progress output (download bars, percentages): programs that aren't writing to a terminal print a new line
+// for every step. Keep just the latest state, so a download reads as one line that updates in place.
+const BAR = /[\s■□█▉▊▋▌▍▎▏▓▒░#=>\-━─╸╺·.*]+/g;
+const isProgress = (l) => /\d(?:\.\d+)?\s?%|\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?\s*[kKMG]i?B|[■█▓━]{3,}|\[[=#>\-. ]{5,}\]|\(\d+\/\d+\)/.test(l);
+const shape = (l) => l.replace(/\d+(?:\.\d+)?/g, '0').replace(BAR, ' ').trim();
+
+export function collapseProgress(text) {
+  const out = [];
+  let prevKey = null;
+  for (let line of String(text ?? '').split('\n')) {
+    // A carriage return redraws the line: only what came after the last one is on screen.
+    if (line.includes('\r')) { const parts = line.split('\r').filter((x) => x.length); line = parts.length ? parts[parts.length - 1] : ''; }
+    if (isProgress(line)) {
+      const key = shape(line);
+      if (key && key === prevKey) { out[out.length - 1] = line; continue; }
+      prevKey = key;
+    } else prevKey = null;
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
 function outBlock(text, maxLines = 600) {
-  const clean = stripAnsi(text);
+  const clean = collapseProgress(stripAnsi(text));
   const lines = clean.split('\n');
   const pre = h('pre.out');
   if (lines.length > maxLines) {

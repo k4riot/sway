@@ -46,6 +46,9 @@ _Nothing yet._
   only prove it runs, not that the results are right (invariants, edge cases, long runs).
 
 ### Fixed
+- **Download and progress bars print once.** Output where a program prints a new line for every progress step
+  (Playwright's browser download, pip, npm and others) now shows as one line that updates in place, like a
+  real terminal. Carriage-return redraws are handled the same way.
 - **Hand-offs after an instant failure.** If a model failed before doing anything, the next model was told to
   "pick up where it stopped" and went hunting for work that didn't exist. It's now told to start from the
   beginning, with your request included; when there was real progress it's told to check what's done first.
