@@ -14,6 +14,7 @@ mod plugins;
 mod graphify;
 mod gitops;
 mod swarm;
+mod workflows;
 mod accounts;
 mod private;
 mod providers;
@@ -433,6 +434,19 @@ fn find_browser() -> Option<PathBuf> {
         }
     }
     c.into_iter().find(|p| p.exists())
+}
+
+
+#[tauri::command]
+async fn workflow_status() -> workflows::Status {
+    tauri::async_runtime::spawn_blocking(workflows::status).await.unwrap_or_default()
+}
+
+/// Installs or updates Superpowers, CLI-Anything or CLI-Hub ("all" for every one).
+#[tauri::command]
+async fn workflow_install(state: State<'_, AppState>, which: String) -> Result<String, String> {
+    let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || workflows::install(&which, &settings)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1147,6 +1161,8 @@ fn main() {
             swarm_stop,
             update_check,
             browser_open,
+            workflow_status,
+            workflow_install,
             clone_starter,
             voice_type,
         ])

@@ -5,6 +5,7 @@
 import { invoke } from './bridge.js';
 import { h, ICONS, toast, confirmDialog, inputDialog, modal, contextMenu } from './ui.js';
 import { GRAPH_ICON } from './graphify.js';
+import { WORKFLOWS, workflowStatus, installWorkflow, wfSettings } from './workflows.js';
 
 export const PUZZLE_ICON = '<svg viewBox="0 0 24 24"><path d="M10 3.5a2 2 0 0 1 4 0V5h3a1 1 0 0 1 1 1v3h-1.5a2 2 0 0 0 0 4H18v3a1 1 0 0 1-1 1h-3v-1.5a2 2 0 0 0-4 0V17H7a1 1 0 0 1-1-1v-3h1.5a2 2 0 0 0 0-4H6V6a1 1 0 0 1 1-1h3z"/></svg>';
 const VERIFIED = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>';
@@ -107,8 +108,9 @@ export class PluginsView {
   }
 
   async refresh() {
-    const [inv, mcp, gfy] = await Promise.all([invoke('plugins_inventory').catch(() => ({})), invoke('mcp_inventory').catch(() => ({})), invoke('graphify_status', { cwd: this.app.state.cwd || '' }).catch(() => null)]);
+    const [inv, mcp, gfy, wf] = await Promise.all([invoke('plugins_inventory').catch(() => ({})), invoke('mcp_inventory').catch(() => ({})), invoke('graphify_status', { cwd: this.app.state.cwd || '' }).catch(() => null), workflowStatus()]);
     this.graphify = gfy;
+    this.wf = wf;
     this.inv = inv || {};
     this.mcp = mcp || {};
     this.render();
@@ -163,6 +165,30 @@ export class PluginsView {
       for (const s of this.inv.claudeSkills || []) if (this.matches(s.name, s.description)) claudeRows.push(this.row({ letter: s.name, name: s.name, desc: s.description || 'Skill', meta: ['Skill', 'In your Claude'], action: [s.installed ? 'Update' : 'Add', (btn) => this.importLocalSkill(s, btn)], installed: s.installed }));
     }
     if (claudeRows.length) out.push(this.section('From your Claude', claudeRows, false, h('button.btn.sm', { on: { click: () => this.importAllClaude() } }, 'Add all')));
+
+    // Built into Sway: installed and kept up to date automatically.
+    if (showSkills) {
+      const st = this.wf || {};
+      const cfg = wfSettings(this.app);
+      const rows = WORKFLOWS.filter((w) => this.matches(w.name, w.desc, w.meta, w.repo)).map((w) => {
+        const on = !!st[w.key];
+        const ver = w.id === 'superpowers' ? st.superpowersVersion : w.id === 'cli-hub' ? st.cliHubVersion : '';
+        const need = w.id === 'cli-hub' && !st.python ? 'Needs Python 3' : w.id === 'cli-anything' && st.git === false ? 'Needs Git' : null;
+        return this.row({
+          img: avatar(w.repo), name: w.name, desc: w.desc, installed: on,
+          meta: [w.meta, ver ? `v${String(ver).replace(/^v/i, '').replace(/^cli-hub,? ?(version )?/i, '')}` : null, need, h('span.pd-repo', w.repo)],
+          action: [on ? 'Update' : 'Install', async (btn) => {
+            btn.disabled = true; btn.textContent = on ? 'Updating…' : 'Installing…';
+            const ok = await installWorkflow(this.app, w.id);
+            if (ok) { this.dirty = true; toast(`${w.name} ${on ? 'updated' : 'installed'}. pi reloads when you close Plugins.`, 'success'); }
+            await this.refresh();
+          }],
+        });
+      });
+      const auto = h('label.pd-muted', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center', cursor: 'pointer' } },
+        h('input', { type: 'checkbox', checked: cfg.auto, on: { change: (e) => this.app.updateSettings({ workflows: { ...(this.app.settings.workflows || {}), auto: e.target.checked } }) } }), 'Install & update automatically');
+      if (rows.length) out.unshift(this.section('Built into Sway', rows, false, auto));
+    }
 
     // Popular workflows (Anthropic's official marketplace + popular collections)
     if (showSkills) {

@@ -63,6 +63,8 @@ pub struct Settings {
     pub local_brain: serde_json::Value,
     /// Ask the user to sign off before a task counts as done (null = on).
     pub signoff: serde_json::Value,
+    /// Built-in workflows (Superpowers, CLI-Anything): { auto: bool, superpowers: bool, cliAnything: bool }.
+    pub workflows: serde_json::Value,
     /// Started/Finished markers in the chat (null = on).
     pub show_lifecycle: serde_json::Value,
     /// Parallel agents ({ agents, review }).
@@ -106,6 +108,7 @@ impl Default for Settings {
             advisor: serde_json::Value::Null,
             local_brain: serde_json::Value::Null,
             signoff: serde_json::Value::Null,
+            workflows: serde_json::Value::Null,
             show_lifecycle: serde_json::Value::Null,
             swarm: serde_json::Value::Null,
             rewind: serde_json::Value::Null,

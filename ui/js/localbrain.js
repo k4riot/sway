@@ -111,6 +111,7 @@ FAIL the work if any of these is true:
 - it only finished a step or subtask and called the whole request done
 - it says it worked in a sandbox/container or used a stand-in check instead of really building and running on the user's PC
 - it guessed facts, APIs or versions it could have checked
+If the agent stopped ON PURPOSE to get the user's approval or answers before going further (for example it presented a design, spec or plan and asked "does this look right?" or "shall I start?"), that is correct behaviour, not a failure: reply {"ok":true,"waiting":true}.
 First split the user's request into each thing they asked for, then check every one against the answer and the tool log.
 PASS only work you would hand to the user as finished. A correct short answer to a question passes.
 Reply with JSON only: {"ok":true} or {"ok":false,"why":"exactly what is missing or wrong and what to do","done":"what is already done (short)","todo":"what is still left, as a short list"}`;
@@ -146,7 +147,7 @@ export async function brainReview(brain, { task, answer, toolErrors, edits, mode
   } catch (e) { return { ok: true, unchecked: true, err: String(e?.message || e) }; }
   const j = parseJson(text);
   if (!j) return { ok: true, unchecked: true, err: 'the brain replied with something that is not a verdict' };
-  if (j.ok !== false) return { ok: true };
+  if (j.ok !== false) return { ok: true, waiting: j.waiting === true };
   const clean = (v, n) => (Array.isArray(v) ? v.join('; ') : String(v || '')).replace(/\s+/g, ' ').trim().slice(0, n);
   return { ok: false, why: clean(j.why, 300) || 'the result fell short', done: clean(j.done, 300), todo: clean(j.todo, 400) };
 }

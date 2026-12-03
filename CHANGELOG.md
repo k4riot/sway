@@ -6,6 +6,24 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.6.0 · 2026-12-03
+
+### ✨ Highlights
+- **Superpowers, built in.** [obra/superpowers](https://github.com/obra/superpowers) gives the AI a complete
+  way of working: it brainstorms what you actually want, writes a plan, builds it test-first, reviews it, and
+  verifies before calling it done (plus systematic debugging). Fitted to Sway: its questions come as
+  clickable cards, its task list shows in the Progress panel, and the brain treats "here's the design,
+  shall I start?" as waiting for you, not as unfinished work.
+- **CLI-Anything, built in.** [HKUDS/CLI-Anything](https://github.com/HKUDS/CLI-Anything) adds
+  `/cli-anything <app or repo>` (plus `:refine`, `:test`, `:validate`, `:list`) to turn any software into a
+  command-line tool the AI drives reliably, and **CLI-Hub** with ready-made agent CLIs for GIMP, Blender,
+  LibreOffice, Audacity, OBS, Godot, Zotero and more. Before clicking through a desktop app, the AI now
+  looks for an agent-native CLI first and installs it.
+- **Installed and kept up to date for you.** Sway installs all three on first run (Superpowers through
+  `pi install`, CLI-Anything with a small sparse download, CLI-Hub through pip), updates them weekly, and
+  shows them under **Plugins → Built into Sway** with Install/Update buttons and an auto-update switch.
+  Failed installs say exactly why (e.g. Python or Git missing, with the command to install it).
+
 ## 0.5.1 · 2026-12-03
 
 ### Fixed

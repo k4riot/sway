@@ -131,6 +131,36 @@ function pcSection(pc: any, cwd: string): string {
 	return L.join("\n");
 }
 
+// ------------------------------------------------------------------ built-in workflows
+// Superpowers and CLI-Anything, fitted to Sway: questions become clickable cards, plans show in the
+// Progress panel, and desktop apps are driven through agent-native CLIs before falling back to clicking.
+
+function workflowSection(): string {
+	const sp = existsSync(join(AGENT_DIR, "git", "github.com", "obra", "superpowers", "skills", "using-superpowers", "SKILL.md"));
+	const ca = existsSync(join(AGENT_DIR, "extensions", "cli-anything", "index.ts"));
+	const hub = existsSync(join(AGENT_DIR, "skills", "cli-hub-meta-skill", "SKILL.md"));
+	if (!sp && !ca && !hub) return "";
+	const L = ["## Workflows in Sway"];
+	if (sp) {
+		L.push("Superpowers is installed. Follow its skills (brainstorming → writing-plans → test-driven-development → requesting-code-review → verification-before-completion; systematic-debugging for bugs). Inside Sway:");
+		L.push("- When a Superpowers skill asks the user something, ask with ask_user: one question at a time, 2 to 5 clickable options with your recommendation first, so they click instead of typing.");
+		L.push("- When it presents a design or plan for approval, show it, ask with ask_user (\"Looks good, start\" / \"Change something\"), and wait. Pausing for approval is correct; Sway won't count it as unfinished work.");
+		L.push("- Use the progress tool as the task list (Superpowers' TodoWrite / task tracking). Keep it updated as tasks finish.");
+		L.push("- Scale it to the request: a one-line fix or a quick question doesn't need a design document.");
+		L.push("- verification-before-completion matches Sway's own standard: verify for real on this PC before saying it's done.");
+	}
+	if (hub || ca) {
+		L.push("Agent-native CLIs (CLI-Anything):");
+		let hubCmd = "cli-hub";
+		try { const p = readFileSync(join(AGENT_DIR, "sway-cli-hub.txt"), "utf8").trim(); if (p && existsSync(p)) hubCmd = `"${p}"`; } catch {}
+		if (hubCmd !== "cli-hub") L.push(`- cli-hub is installed at ${hubCmd}; call it by that full path (it may not be on PATH).`);
+		if (hub) L.push("- Before driving a desktop app (GIMP, Blender, LibreOffice, Audacity, OBS, Inkscape, Krita, Godot, Zotero…) with the computer tool, check for an agent-native CLI: `cli-hub search <app>`, then `cli-hub install <name>` and use it with --json. It's faster and more reliable than clicking. Install the upstream app too if the CLI needs it. If cli-hub itself is missing, install it: python -m pip install --user cli-anything-hub.");
+		if (ca) L.push("- If no CLI exists for software you'll use repeatedly, suggest /cli-anything <app path or repo> to build one (and /cli-anything:refine to extend it).");
+		L.push("- Fall back to the computer tool only for what no CLI covers.");
+	}
+	return L.join("\n");
+}
+
 // ------------------------------------------------------------------ web research
 
 function htmlToText(html: string): string {
@@ -505,6 +535,7 @@ export default function piTools(pi: any) {
 		const sections = event?.systemPromptOptions?.sections;
 		if (!sections) return;
 		sections["sway-work-standard"] = WORK_STANDARD;
+		try { const wf = workflowSection(); if (wf) sections["sway-workflows"] = wf; } catch {}
 		try { sections["sway-this-pc"] = pcSection(await thisPc(), ctx?.cwd || process.cwd()); } catch {}
 	});
 

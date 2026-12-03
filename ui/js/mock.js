@@ -302,6 +302,8 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'clone_starter': await new Promise((r) => setTimeout(r, 400)); return 'C:\\Users\\dev\\Projects\\' + args.repo.split('/')[1];
         case 'update_check': return { tag: 'v0.3.0', current: '0.2.0', url: 'https://github.com/k4riot/sway/releases', notes: '' };
         case 'browser_open': return 'Edge';
+        case 'workflow_status': return { superpowers: true, superpowersVersion: '7.0.2', cliAnything: false, cliHub: false, cliHubVersion: '', hubSkill: false, git: true, python: 'py' };
+        case 'workflow_install': await new Promise((r) => setTimeout(r, 800)); return 'ok';
         case 'voice_type': window.__voice = (window.__voice || 0) + 1; return null;
         // parallel agents
         case 'repo_info': return { isRepo: true, root: cwd, branch: 'main', dirty: 2 };

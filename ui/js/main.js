@@ -14,6 +14,7 @@ import { isListed, setSubscriptionProviders, isSubscription } from './modelui.js
 import { PrivateMode, SWITCH_KEY } from './private.js';
 import { openRouting, routingSummary } from './routing.js';
 import { Activity } from './activity.js';
+import { ensureWorkflows } from './workflows.js';
 
 const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
@@ -103,6 +104,7 @@ class App {
     this.composer.focus();
     tuneLocal(this).catch(() => {});
     setTimeout(() => this.checkUpdate(false), 8000);
+    if (!this.isPrivate) setTimeout(() => ensureWorkflows(this).catch(() => {}), 5000);
   }
 
   /** Tells you when a newer Sway is published on GitHub. */
@@ -714,6 +716,11 @@ class App {
       return;
     }
     rec(verdict.ok);
+    if (verdict.waiting) {
+      // Paused on purpose for your approval or answers (e.g. a Superpowers design or plan): not done, not failed.
+      this.live.onBrain('waiting for your go-ahead');
+      return;
+    }
     if (verdict.ok) {
       this.live.onBrain(run.loops ? `passed after ${run.loops + 1} attempts` : 'work meets the standard');
       if (run.loops) this.transcript.routeNote(`Brain: passed after ${run.loops + 1} attempts`, '', 'info');

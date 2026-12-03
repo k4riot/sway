@@ -23,6 +23,9 @@ jobs:
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test
+      - name: Workflow installers (CLI-Anything, CLI-Hub) really install
+        working-directory: src-tauri
+        run: cargo test workflows -- --ignored --nocapture
 
   # Compile check for the macOS/Linux builds.
   unix:
