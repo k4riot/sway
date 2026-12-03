@@ -1528,3 +1528,16 @@ body.activity-open .main, body.activity-open #main { margin-right: 400px; }
 .k-tool.s-error .act-text { color: var(--c-err); }
 .k-err .act-text, .k-ok .act-text, .k-stop .act-text, .k-start .act-text { color: var(--k); font-weight: 550; }
 .act-jump { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); font-size: 11.5px; padding: 4px 12px; border-radius: 999px; background: var(--panel-2, var(--hover)); border: 1px solid var(--border); color: var(--text-2); }
+
+/* ---- sign-off ---- */
+.signoff { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin: 12px 0 18px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--c-ok) 35%, transparent); background: color-mix(in srgb, var(--c-ok) 7%, transparent); }
+.signoff.warn { border-color: color-mix(in srgb, var(--c-warn) 40%, transparent); background: color-mix(in srgb, var(--c-warn) 8%, transparent); }
+.so-q { font-weight: 620; font-size: 13.5px; }
+.so-sub { color: var(--muted); font-size: 12px; flex: 1; min-width: 160px; }
+.so-yes { background: var(--c-ok); color: #06210f; border-color: transparent; font-weight: 600; }
+.so-yes:hover { filter: brightness(1.08); }
+.so-no { border-color: color-mix(in srgb, var(--c-err) 45%, transparent); color: var(--c-err); }
+.so-no:hover { background: color-mix(in srgb, var(--c-err) 10%, transparent); }
+.signoff.done { width: fit-content; padding: 5px 12px; border-radius: 999px; font-size: 12px; color: var(--c-ok); gap: 6px; }
+.signoff.done.rejected { color: var(--c-warn); border-color: color-mix(in srgb, var(--c-warn) 40%, transparent); background: color-mix(in srgb, var(--c-warn) 8%, transparent); }
+.so-ico { font-weight: 700; }

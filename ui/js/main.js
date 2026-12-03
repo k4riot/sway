@@ -19,7 +19,7 @@ const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0,
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
-import { brainPick, brainReview, brainAnswer, BRAIN_DEFAULT } from './localbrain.js';
+import { brainPick, brainFollowUp, brainReview, brainAnswer, BRAIN_DEFAULT } from './localbrain.js';
 import { Swarm } from './swarm.js';
 import { Rewind } from './rewind.js';
 import { Insights } from './insights.js';
@@ -681,54 +681,153 @@ class App {
    * back to the same model with the reviewer's notes (up to `retries` times); if it's still poor, the
    * next most capable model takes over. It keeps going until the work passes or `maxLoops` is hit.
    */
+  /**
+   * The work loop. After every task the brain checks the result against what you asked for. Poor or half-done
+   * work goes back to the same model with notes; if it keeps falling short, the next best model takes over with
+   * a handoff (what's done, what's left); if nothing is left, the brain does it itself. When it passes, you get
+   * the final say: "Done to your standard?" Yes finishes; No asks why and goes round again.
+   */
   async #brainCheck() {
     const run = this.routeRun;
     const cfg = this.brainCfg();
     const brain = this.brainModel();
     const tokens = (this.lastAssistant?.usage?.input || 0) + (this.lastAssistant?.usage?.output || 0);
     const rec = (ok) => run?.brain && this.insights.record(this.state.model, { ok, kind: run.kind, tokens, ms: Date.now() - (run.startedAt || Date.now()) });
-    if (!run?.brain || !brain || !cfg.review || this.advisor.phase) { if (run?.brain && !this.advisor.phase) rec(true); return; }
-    if (keyOf(this.state.model) === keyOf(brain)) { rec(true); return; } // the brain did the work itself (everything else was out)
     const answer = (this.lastAssistant?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
+    if (!run?.brain || !brain || !cfg.review || this.advisor.phase) {
+      if (run?.brain && !this.advisor.phase) rec(true);
+      if (!this.advisor.phase) this.#askSignoff(answer);
+      return;
+    }
     const ar = this.advisor.run;
     const toolErrors = [...ar.errs.values()].reduce((a, b) => a + b, 0);
     this.lb.busy = 'checking';
-    this.live.onBrain('checking the work against the standard');
+    this.live.onBrain('checking the work against what you asked');
     const verdict = await brainReview(brain, { task: run.ctx?.message, answer, toolErrors, edits: ar.edits, modelName: this.state.model?.name || keyOf(this.state.model), tools: this.runTools || [], strict: cfg.strict, attempt: (run.loops || 0) + 1 });
     this.lb.busy = '';
     this.lb.reviews++;
+    if (this.state.isStreaming || this.routeRun !== run) return;
+    if (verdict.unchecked) {
+      // Never pass work silently: say the check didn't happen and why, then let you judge it.
+      this.transcript.routeNote("Brain couldn't check this work", verdict.err || 'no verdict', 'warn');
+      this.#askSignoff(answer);
+      return;
+    }
     rec(verdict.ok);
-    if (verdict.ok || this.state.isStreaming || this.routeRun !== run) { this.live.onBrain(run.loops ? `passed after ${run.loops + 1} attempts` : 'work meets the standard'); return; }
+    if (verdict.ok) {
+      this.live.onBrain(run.loops ? `passed after ${run.loops + 1} attempts` : 'work meets the standard');
+      if (run.loops) this.transcript.routeNote(`Brain: passed after ${run.loops + 1} attempts`, '', 'info');
+      this.#askSignoff(answer);
+      return;
+    }
     const cur = keyOf(this.state.model);
     const curName = this.state.model?.name || cur;
     run.loops = (run.loops || 0) + 1;
+    const task = String(run.ctx?.message || '').slice(0, 1500);
     if (run.loops >= cfg.maxLoops) {
-      this.transcript.notice('warn', `<b>Stopped after ${run.loops} attempts.</b> The last check still found: ${esc(verdict.why)}`, [{ label: 'Try again', run: () => this.sendPrompt(`Keep going on my request: ${verdict.why}. Fix it properly and verify.`, []) }]);
+      this.transcript.notice('warn', `<b>Still not up to standard after ${run.loops} attempts.</b> ${esc(verdict.why)}${verdict.todo ? `<br><b>Left to do:</b> ${esc(verdict.todo)}` : ''}`,
+        [{ label: 'Keep going', run: () => this.sendPrompt(`Keep going on my request until it's fully done: ${verdict.why}${verdict.todo ? `\nLeft to do: ${verdict.todo}` : ''}\nMy original request: "${task}"`, []) }]);
+      this.#askSignoff(answer, true);
       return;
     }
     run.same ||= {};
     const sameTries = run.same[cur] || 0;
+    const handoff = this.#handoff(verdict);
     // 1) Same model, with the reviewer's notes.
     if (sameTries < cfg.retries) {
       run.same[cur] = sameTries + 1;
       this.lb.redos++;
-      this.transcript.routeNote(`Brain: not up to standard yet → ${curName} fixes it`, verdict.why, 'warn');
-      try { await this.pi.send({ type: 'prompt', message: `A reviewer checked your work and it isn't up to standard yet: ${verdict.why}\nMy original request (this is the goal, not just the last step): "${String(run.ctx?.message || '').slice(0, 1200)}"\nFix this properly. Don't stop at a partial or placeholder solution. Then verify it (build, run the tests or check the output) and tell me what you verified.` }); } catch (e) { toast(e.message, 'error'); }
+      this.transcript.routeNote(`Brain: not done yet → ${curName} keeps going`, verdict.why, 'warn');
+      try { await this.pi.send({ type: 'prompt', message: `A reviewer checked your work against my request and it isn't finished or up to standard yet: ${verdict.why}\n${handoff}\nMy original request (this is the goal, not just the last step): "${task}"\nFinish all of it properly (no partial or placeholder work), then verify it for real (build, run the tests or check the output) and tell me exactly what you verified.` }); } catch (e) { toast(e.message, 'error'); }
       return;
     }
-    // 2) Persistently poor: the next most capable model takes over.
+    // 2) Persistently poor: the next most capable model takes over, with a handoff of what's done and what's left.
     const all = this.modelsCache?.all || [];
     const byKey = new Map(all.map((m) => [keyOf(m), m]));
-    const next = run.route.models.map((k) => byKey.get(k)).find((m) => m && keyOf(m) !== cur && !run.tried.has(keyOf(m)) && !this.router.coolingDown(keyOf(m)) && keyOf(m) !== LOCAL_FALLBACK);
-    if (!next) { this.transcript.routeNote(`Brain: ${curName} fell short`, `${verdict.why} · no other model left to try`, 'warn'); return; }
+    let next = run.route.models.map((k) => byKey.get(k)).find((m) => m && keyOf(m) !== cur && !run.tried.has(keyOf(m)) && !this.router.coolingDown(keyOf(m)) && keyOf(m) !== LOCAL_FALLBACK && keyOf(m) !== keyOf(brain));
+    let self = false;
+    // 3) Nothing left: the brain takes over the work itself.
+    if (!next && !run.tried.has(keyOf(brain)) && cur !== keyOf(brain)) { next = brain; self = true; }
+    if (!next) {
+      this.transcript.notice('warn', `<b>Every model has tried and it still falls short.</b> ${esc(verdict.why)}${verdict.todo ? `<br><b>Left to do:</b> ${esc(verdict.todo)}` : ''}`);
+      this.#askSignoff(answer, true);
+      return;
+    }
     run.tried.add(keyOf(next));
     this.lb.redos++;
     try {
       const r = await this.pi.send({ type: 'set_model', provider: next.provider, modelId: next.id });
       this.setModelState(r || next);
-    } catch (e) { toast(`Brain: ${e.message}`, 'error'); return; }
-    this.transcript.routeNote(`Brain: ${curName} keeps falling short → ${next.name || next.id}`, verdict.why, 'warn');
-    try { await this.pi.send({ type: 'prompt', message: `A reviewer checked the previous attempts at my request and they still fall short: ${verdict.why}\nMy original request (this is the goal): "${String(run.ctx?.message || '').slice(0, 1500)}"\nYou are taking over from the previous model. Finish that whole request properly: fix what is missing or wrong, then verify the result and tell me what you verified.` }); } catch (e) { toast(e.message, 'error'); }
+    } catch (e) { this.transcript.notice('err', `<b>Couldn't switch to ${esc(next.name || next.id)}:</b> ${esc(e.message)}`); return; }
+    this.transcript.routeNote(self ? `Brain: taking over the work itself` : `Brain: ${curName} keeps falling short → ${next.name || next.id} takes over`, verdict.why, 'warn');
+    try { await this.pi.send({ type: 'prompt', message: `You are taking over my request from another model whose work a reviewer found isn't finished or up to standard: ${verdict.why}\n${handoff}\nMy original request (this is the goal): "${task}"\nCheck the current state of the files first, keep what is good, then finish everything that's left properly. Verify it for real (build, run the tests or check the output) and tell me exactly what you verified.` }); } catch (e) { toast(e.message, 'error'); }
+  }
+
+  /** What's done and what's left, for a retry or for the next model. */
+  #handoff(verdict) {
+    const tools = this.runTools || [];
+    const edited = [...new Set(tools.filter((t) => /^(edit|write|multiedit|apply_patch)$/i.test(t.name) && t.cmd).map((t) => t.cmd))].slice(0, 15);
+    const ran = tools.filter((t) => /^(bash|shell)$/i.test(t.name) && t.cmd).map((t) => t.cmd).slice(-6);
+    return [
+      verdict.done ? `Done so far: ${verdict.done}` : edited.length ? `Done so far: changed ${edited.join(', ')}` : '',
+      edited.length && verdict.done ? `Files changed so far: ${edited.join(', ')}` : '',
+      ran.length ? `Commands already run: ${ran.join(' | ')}` : '',
+      verdict.todo ? `Still to do: ${verdict.todo}` : '',
+    ].filter(Boolean).join('\n');
+  }
+
+  /**
+   * Your final say before a task counts as finished. Shown after work that used tools or gave a substantial
+   * answer. No asks why (and a follow-up if needed), then sends it back for another round.
+   */
+  #askSignoff(answer, warn = false) {
+    const run = this.routeRun;
+    if (this.settings.signoff === false || this.state.isStreaming) return;
+    const did = (this.runTools || []).filter((t) => !/^(progress|display|ask_user)$/.test(t.name)).length;
+    if (!did && String(answer || '').length < 700 && !warn) return; // a quick answer doesn't need a sign-off
+    this.signoffEl?.remove();
+    const task = String(run?.ctx?.message || this.lastPrompt?.message || '').slice(0, 1500);
+    const model = this.state.model;
+    const yes = h('button.btn.sm.so-yes', { on: { click: () => {
+      card.classList.add('done'); card.replaceChildren(h('span.so-ico', '✓'), h('span', 'You marked this done'));
+      if (model) this.insights.record(model, { ok: true, kind: run?.kind || 'code' });
+      this.activity?.log('ok', 'You approved the result');
+    } } }, 'Yes, done');
+    const no = h('button.btn.sm.so-no', { on: { click: () => this.#rejectWork(card, task, answer, model, run) } }, 'No');
+    const card = h('div.signoff' + (warn ? '.warn' : ''),
+      h('span.so-q', warn ? 'This may not be finished. Is it good enough?' : 'Is this done to your standard?'),
+      h('span.so-sub', 'Your answer finishes the task or sends it back.'), yes, no);
+    this.signoffEl = this.transcript.add(card);
+    this.transcript.scrollToEnd?.();
+  }
+
+  async #rejectWork(card, task, answer, model, run) {
+    const reason = await questionDialog({
+      title: "What's not right?",
+      question: 'What needs to be better? Pick what fits and add details. The more specific, the fewer rounds it takes.',
+      options: [
+        { label: "It isn't finished", description: 'Parts of what I asked for are missing or half done' },
+        { label: "It doesn't work", description: 'Errors, crashes, a broken build or wrong behaviour' },
+        { label: 'Not the quality I want', description: 'It works but it looks, reads or performs below standard' },
+        { label: 'Not what I asked for', description: 'It misunderstood the task or took the wrong approach' },
+      ],
+      multi: true,
+    });
+    if (!reason) return;
+    if (model) this.insights.record(model, { ok: false, kind: run?.kind || 'code' });
+    card.classList.add('done', 'rejected');
+    card.replaceChildren(h('span.so-ico', '↻'), h('span', `Sent back: ${reason}`));
+    this.activity?.log('warn', `You sent it back: ${reason}`);
+    let details = '';
+    const brain = this.brainModel();
+    if (brain) {
+      this.live.onBrain('working out what to ask you');
+      const q = await brainFollowUp(brain, { task, answer, reason });
+      if (q) details = (await questionDialog({ title: 'One more thing', question: q, options: [] })) || '';
+    }
+    if (!details && !brain && reason.length < 40) details = (await questionDialog({ title: 'Details', question: 'What exactly should change? Examples help (a file, an error message, what you expected).', options: [] })) || '';
+    const msg = `I reviewed your result and it's not up to my standard yet.\nWhat's wrong: ${reason}${details ? `\nDetails: ${details}` : ''}\nMy original request (this is the goal): "${task}"\nFix this properly and completely. Check the current state first, don't redo what's already good, verify the result for real, and tell me exactly what you changed and verified.`;
+    await this.sendPrompt(msg, []);
   }
 
   /**

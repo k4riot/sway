@@ -111,8 +111,9 @@ FAIL the work if any of these is true:
 - it only finished a step or subtask and called the whole request done
 - it says it worked in a sandbox/container or used a stand-in check instead of really building and running on the user's PC
 - it guessed facts, APIs or versions it could have checked
+First split the user's request into each thing they asked for, then check every one against the answer and the tool log.
 PASS only work you would hand to the user as finished. A correct short answer to a question passes.
-Reply with JSON only: {"ok":true} or {"ok":false,"why":"one or two sentences: exactly what is missing or wrong and what to do"}`;
+Reply with JSON only: {"ok":true} or {"ok":false,"why":"exactly what is missing or wrong and what to do","done":"what is already done (short)","todo":"what is still left, as a short list"}`;
 
 export async function brainReview(brain, { task, answer, toolErrors, edits, modelName, tools = [], strict = true, attempt = 1 }) {
   if (!brain) return { ok: true };
@@ -141,11 +142,13 @@ export async function brainReview(brain, { task, answer, toolErrors, edits, mode
   ].join('\n');
   let text;
   try {
-    text = await invoke('brain_chat', { model: ollamaName(brain), system: strict ? STRICT_SYSTEM : REVIEW_SYSTEM, user, maxTokens: 120, port: portOf(brain) });
-  } catch { return { ok: true }; }
+    text = await invoke('brain_chat', { model: ollamaName(brain), system: strict ? STRICT_SYSTEM : REVIEW_SYSTEM, user, maxTokens: 260, port: portOf(brain) });
+  } catch (e) { return { ok: true, unchecked: true, err: String(e?.message || e) }; }
   const j = parseJson(text);
-  if (!j || j.ok !== false) return { ok: true };
-  return { ok: false, why: String(j.why || 'the result fell short').replace(/\s+/g, ' ').trim().slice(0, 160) };
+  if (!j) return { ok: true, unchecked: true, err: 'the brain replied with something that is not a verdict' };
+  if (j.ok !== false) return { ok: true };
+  const clean = (v, n) => (Array.isArray(v) ? v.join('; ') : String(v || '')).replace(/\s+/g, ' ').trim().slice(0, n);
+  return { ok: false, why: clean(j.why, 300) || 'the result fell short', done: clean(j.done, 300), todo: clean(j.todo, 400) };
 }
 
 const ANSWER_SYSTEM = `You are Sway's local assistant, a small model running on the user's PC inside a coding app.
@@ -158,4 +161,15 @@ export async function brainAnswer(brain, message, history = []) {
   const user = `${ctx ? `Recent conversation:\n${ctx}\n\n` : ''}User: ${String(message).slice(0, 2000)}`;
   const text = await invoke('brain_chat', { model: ollamaName(brain), system: ANSWER_SYSTEM, user, maxTokens: 600, port: portOf(brain), json: false });
   return String(text || '').trim();
+}
+
+/** One short clarifying question about why the user rejected the work, or '' if their reason is already clear. */
+export async function brainFollowUp(brain, { task, answer, reason }) {
+  if (!brain) return '';
+  const system = 'The user rejected an AI agent\'s work. If their reason is vague, write ONE short, specific question that would tell the agent exactly what to fix (offer concrete examples in the question). If the reason is already specific and actionable, reply with just: CLEAR';
+  const user = `Request: ${String(task || '').slice(0, 1200)}\n\nAgent's final answer (excerpt): ${String(answer || '').slice(0, 1200)}\n\nUser's reason for rejecting it: ${reason}`;
+  try {
+    const t = String(await invoke('brain_chat', { model: ollamaName(brain), system, user, maxTokens: 120, port: portOf(brain), json: false }) || '').trim();
+    return /^clear\b/i.test(t) || t.length < 8 ? '' : t.replace(/^["']|["']$/g, '').slice(0, 300);
+  } catch { return ''; }
 }

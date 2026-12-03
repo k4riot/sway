@@ -110,7 +110,8 @@ export async function openRouting(app, opts = {}) {
       toggleRow('Check the work', 'After each task the brain checks the result; poor work is sent back with notes, then handed to the next best model', cur.review, (v) => save({ review: v })),
       row('Standard', sel([[true, 'Strict: finished, verified work'], [false, 'Lenient: only clear failures']].map(([v, l]) => [String(v), l]), String(cur.strict), 'strict')),
       row('Retries on the same model', sel([[0, 'None, switch right away'], [1, 'Once'], [2, 'Twice'], [3, '3 times']], cur.retries, 'retries')),
-      row('Give up after', sel([[3, '3 attempts'], [6, '6 attempts'], [10, '10 attempts']], cur.maxLoops, 'maxLoops')));
+      row('Give up after', sel([[3, '3 attempts'], [6, '6 attempts'], [10, '10 attempts']], cur.maxLoops, 'maxLoops')),
+      toggleRow('Ask me before it counts as done', 'After the work passes the check, you click Yes or No. No asks what to fix and sends it back', app.settings.signoff !== false, (v) => app.updateSettings({ signoff: v })));
   }
 
   function swarmRow() {

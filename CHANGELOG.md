@@ -6,6 +6,23 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.5.0 · 2026-12-03
+
+### ✨ Highlights
+- **Nothing counts as done until you say so.** After work passes the brain's check, Sway asks **"Is this
+  done to your standard?"** with Yes / No. **No** asks what's wrong (not finished, doesn't work, quality,
+  wrong approach, or your own words), the brain asks one follow-up if your reason is vague, and the work goes
+  straight back with all of it attached. Your answers also teach Sway which models do well for you.
+  (Routing → Local brain → "Ask me before it counts as done"; quick answers skip it.)
+- **The brain checks every part of what you asked.** It splits your request into each thing you asked for
+  and checks every one against the answer and the tool log, so half-done, broken or unverified work doesn't
+  pass.
+- **Handoffs.** When a model keeps falling short, the next one takes over with a handoff: what's done, which
+  files changed, which commands ran, and what's still left. If every model has tried, the brain takes over
+  the work itself.
+- **No silent passes.** If the brain can't check the work (it's offline or gives no verdict), Sway says so
+  and asks you instead of quietly calling it done.
+
 ## 0.4.0 · 2026-12-03
 
 ### ✨ Highlights
