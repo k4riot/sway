@@ -311,6 +311,26 @@ function dockedQuestion(dock, composer, opts) {
       if (e.target === document.body || card.contains(e.target)) parts.pickByKey(e);
     };
     document.addEventListener('keydown', onKey, true);
+    // Autopilot: nobody may be watching, so the recommended answer (the first) is picked after a countdown.
+    // Any click or key in the card cancels it.
+    if (opts.autoPick?.ms) {
+      const pick = options.length ? (typeof options[0] === 'string' ? options[0] : options[0].label) : (opts.autoPick.fallback || 'Use your best judgement and pick the sensible default.');
+      const hint = card.querySelector('.q-dock-hint') || card.querySelector('.q-dock-head .spacer');
+      const end = Date.now() + opts.autoPick.ms;
+      const base = hint?.textContent || '';
+      const tick = () => {
+        if (done) return;
+        const left = Math.ceil((end - Date.now()) / 1000);
+        if (left <= 0) { finish(pick); return; }
+        if (hint) hint.textContent = `Autopilot picks "${pick.length > 40 ? pick.slice(0, 40) + '…' : pick}" in ${left}s · click anything to answer yourself`;
+        timer = setTimeout(tick, 1000);
+      };
+      let timer = setTimeout(tick, 0);
+      card.classList.add('auto');
+      const cancel = () => { clearTimeout(timer); card.classList.remove('auto'); if (hint) hint.textContent = base; card.removeEventListener('pointerdown', cancel, true); card.removeEventListener('keydown', cancel, true); };
+      card.addEventListener('pointerdown', cancel, true);
+      card.addEventListener('keydown', cancel, true);
+    }
     dock.insertBefore(card, composer);
     requestAnimationFrame(() => { card.classList.add('in'); (parts.opts[0] || parts.other).focus(); card.scrollIntoView({ block: 'nearest' }); });
   });

@@ -26,6 +26,14 @@ const text = (t: string) => ({ content: [{ type: "text", text: t }] });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const WORK_STANDARD = `## How to work (Sway's standard)
+Fast and right the first time:
+- Speed matters as much as quality. Take the shortest path to a verified, excellent result. A self-contained program (a physics engine with a demo, a game, a tool, a site) should take minutes (about 5 to 10), not an hour.
+- Think before you type: settle the design in your head (data structures, module boundaries, the tricky maths or edge cases) and then write each file whole and correct, rather than writing something rough and patching it repeatedly.
+- Batch your work: make independent tool calls together in one step, write complete files in one go, and don't re-read files you just wrote.
+- Check as you go, in seconds: right after each module, run the typecheck/compiler and that module's tests, so a mistake is caught while it's small. Don't save all testing for the end.
+- Before using a library, API or CLI flag you aren't certain about, check it (the installed version's types or docs, or web_search) instead of guessing and fixing afterwards.
+- When something fails, find the root cause from the full error and fix that once. Don't try random variations.
+- No ceremony the user didn't ask for: no design documents, plan files or approval stops for a task you can simply do well. Keep the plan in the progress tool.
 Main task first:
 - The user's request is the goal. Your steps and subtasks are only the way there. Finishing a step is not finishing the task.
 - Before you say you're done, re-read the original request and check every part of it is done and verified. If anything is left, keep going.
@@ -152,11 +160,14 @@ function workflowSection(): string {
 	if (!sp && !ca && !hub) return "";
 	const L = ["## Workflows in Sway"];
 	if (sp) {
-		L.push("Superpowers is installed. Follow its skills (brainstorming → writing-plans → test-driven-development → requesting-code-review → verification-before-completion; systematic-debugging for bugs). Inside Sway:");
+		L.push("Superpowers is installed. Use its skills in proportion to the job:");
+		L.push("- Most tasks, including building a whole self-contained program: skip brainstorming and writing-plans documents. Clarify only what changes the result (one ask_user if needed), plan in the progress tool, build it with tests written alongside the code, then verification-before-completion. systematic-debugging for bugs.");
+		L.push("- The full brainstorming → writing-plans → test-driven-development flow, with written design and plan documents, is only for large changes to a big existing codebase, work spanning several sessions, or when the user asks for a design or a plan.");
+		L.push("- This overrides using-superpowers' rule to always start with brainstorming: in Sway, the user's time comes first.");
+		L.push("When you do use it, inside Sway:");
 		L.push("- When a Superpowers skill asks the user something, ask with ask_user: one question at a time, 2 to 5 clickable options with your recommendation first, so they click instead of typing.");
 		L.push("- When it presents a design or plan for approval, show it, ask with ask_user (\"Looks good, start\" / \"Change something\"), and wait. Pausing for approval is correct; Sway won't count it as unfinished work.");
 		L.push("- Use the progress tool as the task list (Superpowers' TodoWrite / task tracking). Keep it updated as tasks finish.");
-		L.push("- Scale it to the request: a one-line fix or a quick question doesn't need a design document.");
 		L.push("- Ask about the result, not the process. Questions about how you work (worktree or not, subagents or inline, execution mode, branch names, commit cadence) have a sensible default: take it, say in one line which you took, and keep going. Ask only about what changes what the user gets (scope, look, behaviour, accounts, anything irreversible), and the design/plan approval above. When the user said to carry the task out, don't stop again after the plan is approved unless you're truly blocked.");
 		L.push("- For a new project or a folder that isn't a git repo yet, work directly in it (git init, commit as you go); don't create worktrees or feature branches for it.");
 		L.push("- verification-before-completion matches Sway's own standard: verify for real on this PC before saying it's done.");

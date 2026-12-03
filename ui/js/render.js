@@ -61,7 +61,8 @@ export function mdToHtml(text) {
 
 /** Renders markdown into `el`. `final` enables syntax highlighting (skipped while streaming). */
 export function renderMarkdown(el, text, { final = true } = {}) {
-  el.innerHTML = mdToHtml(text);
+  // Autopilot's end-of-interview marker is for Sway, not for you.
+  el.innerHTML = mdToHtml(String(text ?? '').replace(/\n*AUTOPILOT-SPEC-READY\s*$/, ''));
   enhance(el, final);
 }
 

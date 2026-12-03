@@ -94,6 +94,20 @@ export class Transcript {
 
   addUser(m) {
     const { text, images } = splitContent(m.content);
+    // Autopilot's own prompts: a compact, expandable line (the interview one still shows your request).
+    const ap = /^\[Sway Autopilot\] /.exec(text || '');
+    if (ap) {
+      const body = text.slice(ap[0].length);
+      const task = /^Autopilot is on\.[\s\S]*?"""\n([\s\S]*?)\n"""/.exec(body)?.[1];
+      const round = /^Autopilot round (\d+)/.exec(body)?.[1];
+      const label = round ? `Autopilot · round ${round}: audit and improve`
+        : /^Autopilot is on/.test(body) ? 'Autopilot · interview for the spec'
+        : /^Autopilot has been turned off/.test(body) ? 'Autopilot · final pass to a finished result'
+        : 'Autopilot · build to the spec';
+      const full = h('pre.ap-prompt', { hidden: true }, body);
+      const line = h('button.ap-line', { type: 'button', title: 'Show the instructions Autopilot sent', on: { click: () => { full.hidden = !full.hidden; } } }, h('span.ap-dot'), label);
+      return this.add(h('div.msg.msg-user.msg-ap', task ? h('div.bubble', task) : null, line, full));
+    }
     const { clean, files } = splitAttachments(text);
     const wrap = h('div.msg.msg-user');
     if (files.length) {

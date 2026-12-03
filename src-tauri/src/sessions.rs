@@ -203,6 +203,8 @@ fn first_text(msg: &Value) -> Option<String> {
 }
 
 fn summarize(text: &str) -> String {
+    // An Autopilot interview prompt: title the chat with the request inside it, not the instructions.
+    let text = autopilot_task(text).unwrap_or(text);
     let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.chars().count() > 120 {
         let mut s: String = collapsed.chars().take(117).collect();
@@ -211,6 +213,13 @@ fn summarize(text: &str) -> String {
     } else {
         collapsed
     }
+}
+
+fn autopilot_task(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix("[Sway Autopilot] ")?;
+    let start = rest.find("\"\"\"\n")? + 4;
+    let len = rest[start..].find("\n\"\"\"")?;
+    Some(&rest[start..start + len])
 }
 
 /// Reads just the header cwd of one session file (used when resuming from another project).
@@ -341,5 +350,15 @@ mod tests {
         assert_eq!(info.message_count, 2);
         assert_eq!(session_cwd(&file).as_deref(), Some("C:\\proj"));
         fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod autopilot_title {
+    #[test]
+    fn uses_the_request() {
+        let t = "[Sway Autopilot] Autopilot is on. Before...\n\nMy request:\n\"\"\"\nbuild a physics engine\n\"\"\"\n\nHow...";
+        assert_eq!(super::summarize(t), "build a physics engine");
+        assert_eq!(super::summarize("plain  text"), "plain text");
     }
 }

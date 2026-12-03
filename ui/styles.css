@@ -1648,3 +1648,43 @@ body.popout .brain-view .bg-bar > .icon-btn:last-child { display: none; }
 .q-opts.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
 .q-dock-foot { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
 .q-dock-hint { color: var(--faint); font-size: 11.5px; flex: 1; }
+
+/* ---------------------------------------------------------------- Autopilot */
+:root { --ap: #60a5fa; --ap-2: #a78bfa; }
+.ap-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 7px; margin: 0 auto 0 10px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--bg-elev); color: var(--muted);
+  font-size: 11.5px; font-weight: 650; letter-spacing: .2px; white-space: nowrap; max-width: 140px; overflow: hidden;
+  transition: color .15s, border-color .15s, background .15s, box-shadow .2s;
+}
+.ap-btn:hover { color: var(--text); border-color: color-mix(in srgb, var(--ap) 45%, var(--border)); }
+.ap-btn:focus-visible { outline: 2px solid var(--ap); outline-offset: 2px; }
+.ap-ico { display: grid; place-items: center; width: 15px; height: 15px; }
+.ap-ico svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.ap-label { overflow: hidden; text-overflow: ellipsis; }
+.ap-btn.on {
+  color: #fff; border-color: transparent;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ap) 85%, #000), color-mix(in srgb, var(--ap-2) 85%, #000));
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--ap) 35%, transparent);
+}
+.ap-btn.running .ap-ico svg { stroke-dasharray: 46 8; animation: ap-flow 1.6s linear infinite; }
+.ap-btn.finishing { color: var(--text); border-color: var(--ok-bd); background: var(--ok-bg); }
+@keyframes ap-flow { to { stroke-dashoffset: -54; } }
+@media (prefers-reduced-motion: reduce) { .ap-btn.running .ap-ico svg { animation: none; } }
+
+.msg-ap { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.ap-line {
+  display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: var(--text-2);
+  border: 1px solid color-mix(in srgb, var(--ap) 30%, var(--border));
+  background: color-mix(in srgb, var(--ap) 9%, transparent);
+}
+.ap-line:hover { color: var(--text); background: color-mix(in srgb, var(--ap) 15%, transparent); }
+.ap-dot { width: 7px; height: 7px; border-radius: 50%; background: linear-gradient(135deg, var(--ap), var(--ap-2)); }
+.ap-prompt {
+  max-width: min(680px, 100%); margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+  background: var(--panel-2); color: var(--text-2); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+  max-height: 320px; overflow: auto;
+}
+.q-dock.auto { border-color: color-mix(in srgb, var(--ap) 55%, var(--border)); }
+.q-dock.auto .q-dock-hint { color: var(--ap); }

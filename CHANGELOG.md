@@ -8,7 +8,27 @@ _Nothing yet._
 
 ## 0.9.0 · 2026-12-03
 
+### Added
+- **Autopilot.** A switch next to the Sway logo. Turn it on and describe what you want:
+  1. Sway interviews you in depth, one clickable question at a time (usually 12 to 25), about the goal, every
+     feature, the quality bar, look and feel, tech, performance, edge cases and how it'll be tested, then writes
+     it all to `.sway/spec.md`.
+  2. It tells you that you can leave, then builds to the spec, tests it, runs it and looks at it.
+  3. It never stops on its own. Each round it audits the work against the spec like a demanding reviewer,
+     fixes and improves the most valuable things, verifies them, and logs it in `.sway/autopilot-log.md`.
+     Any question it asks while you're away picks the recommended answer after 60 seconds.
+  4. Turn it off and it finishes the round it's on, then does a final pass: nothing half-done, all tests and
+     the build passing, a README with how to run and use it, and a summary. Then you get the usual sign-off.
+  Pressing Stop pauses it until you send a message; repeated provider errors pause it with a notification.
+
 ### Changed
+- **Faster, and right the first time.** Every model now works to a time budget (a self-contained program like a
+  physics engine with a demo: about 5 to 10 minutes), settles the design before typing and writes whole,
+  correct files, batches independent steps, typechecks and tests each module right after writing it (so
+  mistakes are caught while small), checks unfamiliar APIs instead of guessing, and fixes root causes once.
+- **Superpowers is used in proportion.** Design documents, plan files and approval stops are only for big
+  changes to large codebases, multi-session work, or when you ask for a design or plan. Everything else goes
+  straight to building, with tests written alongside the code.
 - **Questions appear just above the chat box** instead of covering the whole window. Click an answer or press
   1–5, type your own, or press Esc to skip; several questions come one at a time. Pop-out windows still use a
   centred card.

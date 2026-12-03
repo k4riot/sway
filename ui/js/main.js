@@ -31,6 +31,7 @@ import { Insights } from './insights.js';
 import { PluginsView } from './plugins.js';
 import { GraphView } from './graphify.js';
 import { LiveView } from './live.js';
+import { Autopilot } from './autopilot.js';
 import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, rankQuality, retryAfterMs, isFree } from './router.js';
 
 class App {
@@ -105,6 +106,8 @@ class App {
     this.popouts = new PopoutHost(this);
     this.notify = new Notifier(this);
     this.queue = new TaskQueue(this);
+    this.autopilot = new Autopilot(this);
+    this.autopilot.mount();
     this.pi.onEvent((rec) => this.#onEvent(rec));
     await this.pi.attach();
 
@@ -779,6 +782,7 @@ class App {
     }
     rec(verdict.ok);
     if (verdict.waiting) {
+      if (this.autopilot?.unattended && this.autopilot.next()) return; // nobody to wait for: carry on by the spec
       // Paused on purpose for your approval or answers (e.g. a Superpowers design or plan): not done, not failed.
       this.live.onBrain('waiting for your go-ahead');
       this.notify?.send('question', 'Sway · Waiting for your go-ahead', answer);
@@ -852,6 +856,8 @@ class App {
    * answer. No asks why (and a follow-up if needed), then sends it back for another round.
    */
   #askSignoff(answer, warn = false) {
+    // Autopilot doesn't stop for a sign-off: it starts the next round (or the final pass).
+    if (!this.state.isStreaming && this.autopilot?.next()) return;
     const run = this.routeRun;
     if (this.settings.signoff === false || this.state.isStreaming) return;
     const did = (this.runTools || []).filter((t) => !/^(progress|display|ask_user)$/.test(t.name)).length;
@@ -1257,8 +1263,8 @@ class App {
         const secs = this.runStart ? Math.round((Date.now() - this.runStart) / 1000) : 0;
         const sum = `${secs}s · ${this.runToolCount || 0} tool${this.runToolCount === 1 ? '' : 's'}${this.runErrCount ? ` · ${this.runErrCount} error${this.runErrCount === 1 ? '' : 's'}` : ''}`;
         if (this.settings.showLifecycle !== false) {
-          if (ev.aborted) { t.lifecycle('stop', 'Stopped', sum); if (!this.retryAborted) this.queue?.event('aborted'); }
-          else if (this.routeErr) { t.lifecycle('err', 'Ended with an error', one(this.routeErr)); this.notify?.send('error', 'Sway · Task stopped with an error', this.routeErr); this.queue?.event('error', this.routeErr); }
+          if (ev.aborted) { t.lifecycle('stop', 'Stopped', sum); if (!this.retryAborted) { this.queue?.event('aborted'); this.autopilot?.aborted(); } }
+          else if (this.routeErr) { t.lifecycle('err', 'Ended with an error', one(this.routeErr)); this.notify?.send('error', 'Sway · Task stopped with an error', this.routeErr); this.queue?.event('error', this.routeErr); if (!this.#hasFallback()) this.autopilot?.failed(); }
           else t.lifecycle(this.runErrCount ? 'warn' : 'ok', this.runErrCount ? 'Finished · some tools failed' : 'Finished', sum);
         }
       }
@@ -1279,7 +1285,9 @@ class App {
           this.routeErr = null;
           // A model that just worked is healthy again: lift any bench on it.
           if (!ev.aborted && this.state.model) this.router.clearCooldown(keyOf(this.state.model));
-          if (!ev.aborted) this.#advisorCheckpoint().then((busy) => { if (!busy) this.#brainCheck(); });
+          const apAnswer = (this.lastAssistant?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+          if (!ev.aborted && this.autopilot?.settled(apAnswer)) { /* Autopilot interview: no review, no sign-off */ }
+          else if (!ev.aborted) this.#advisorCheckpoint().then((busy) => { if (!busy) this.#brainCheck(); });
         }
         this.live.render();
         break;
@@ -1397,7 +1405,7 @@ class App {
           try { q = JSON.parse(String(req.title).slice(10)); } catch {}
           this.live?.onBrain?.('waiting for your answer');
           this.notify?.send('question', `Sway · ${q.header || 'Question'}`, q.question);
-          const v = await questionDialog({ title: q.header || 'Sway needs your input', question: q.question, context: q.context, options: q.options || [], multi: !!q.multi });
+          const v = await questionDialog({ title: q.header || 'Sway needs your input', question: q.question, context: q.context, options: q.options || [], multi: !!q.multi, autoPick: this.autopilot?.unattended ? { ms: 60e3 } : undefined });
           reply(v == null ? { cancelled: true } : { value: v });
           break;
         }
@@ -1470,6 +1478,7 @@ class App {
       toast('pi is not running.', 'error', { actions: [{ label: 'Restart', run: () => this.restart({ cwd: this.state.cwd, session: this.state.sessionFile }) }] });
       throw new Error('not running');
     }
+    if (this.autopilot) message = this.autopilot.wrap(message);
     if (!this.state.isStreaming && !String(message).startsWith('/')) {
       if (this.advisor.phase) await this.#advisorAbandon('you sent a new message');
       this.advisor.run = { edits: 0, errs: new Map(), repeat: null, reviewed: false };
@@ -1560,6 +1569,7 @@ class App {
       const r = await this.pi.send({ type: 'new_session' });
       if (r?.cancelled) { toast('An extension cancelled starting a new session.', 'info'); return; }
       this.firstUserText = null;
+      this.autopilot?.reset();
       this.lastPrompt = null;
       await this.afterSessionChange();
       this.composer.focus();
@@ -1571,6 +1581,7 @@ class App {
     if (this.state.isStreaming && !(await confirmDialog({ title: 'Switch chats?', message: 'pi is still working; the current run will be stopped.', okLabel: 'Switch' }))) return;
     const sameFolder = cwd && this.state.running && cwd.toLowerCase() === this.state.cwd.toLowerCase();
     this.firstUserText = null;
+    this.autopilot?.reset();
     this.lastPrompt = null;
     if (sameFolder) {
       try {
@@ -1818,7 +1829,7 @@ function firstUserText(messages) {
   for (const m of messages || []) {
     if (m.role !== 'user') continue;
     const t = typeof m.content === 'string' ? m.content : (m.content || []).find((b) => b.type === 'text')?.text;
-    if (t) { const s = t.replace(/\s+/g, ' ').trim(); return s.length > 70 ? s.slice(0, 67) + '…' : s; }
+    if (t) { const s = (/^\[Sway Autopilot\] [\s\S]*?"{3}\n([\s\S]*?)\n"{3}/.exec(t)?.[1] || t).replace(/\s+/g, ' ').trim(); return s.length > 70 ? s.slice(0, 67) + '…' : s; }
   }
   return null;
 }

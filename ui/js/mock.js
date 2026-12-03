@@ -188,6 +188,22 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
           setTimeout(tick, 50);
           return;
         }
+        // Autopilot: the interview ends with the spec marker; build/round/final runs do a little tool work.
+        if (/^\[Sway Autopilot\] /.test(cmd.message)) {
+          window.__apPrompts = [...(window.__apPrompts || []), cmd.message];
+          const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
+          out({ type: 'agent_start' }); out({ type: 'message_start', message: u }); out({ type: 'message_end', message: u });
+          const interview = /Autopilot is on\./.test(cmd.message);
+          if (!interview) {
+            const args = { command: 'npm test' };
+            out({ type: 'tool_execution_start', toolCallId: 'ap' + Date.now(), toolName: 'bash', args });
+            out({ type: 'tool_execution_end', toolCallId: 'ap' + Date.now(), toolName: 'bash', result: { content: [{ type: 'text', text: '42 passed' }] }, isError: false, durationMs: 5 });
+          }
+          const text = interview ? 'Spec written to .sway/spec.md: 18 requirements, quality bar, acceptance tests.\n\nAUTOPILOT-SPEC-READY' : 'Round done: fixed 3 issues, 42 tests pass.';
+          const a = { role: 'assistant', content: [{ type: 'text', text }], model: current.id, stopReason: 'stop', usage: { input: 10, output: 5 } };
+          setTimeout(() => { out({ type: 'message_start', message: a }); out({ type: 'message_end', message: a }); out({ type: 'agent_end', messages: [], willRetry: false }); out({ type: 'agent_settled', aborted: false }); }, 300);
+          return;
+        }
         if (/\[refuse\]/.test(cmd.message) && current.id === 'gemini-4-neon') {
           const u = { role: 'user', content: cmd.message, timestamp: Date.now() };
           const a = { role: 'assistant', content: [{ type: 'text', text: "I'm sorry, but I can't help with that." }], model: current.id, stopReason: 'stop', usage: { input: 10, output: 5 } };
