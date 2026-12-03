@@ -121,6 +121,20 @@ class App {
     tuneLocal(this).catch(() => {});
     setTimeout(() => this.checkUpdate(false), 8000);
     if (!this.isPrivate) setTimeout(() => ensureWorkflows(this).catch(() => {}), 5000);
+    // Sway starts Ollama as it opens; once it answers, the local brain and local model are usable.
+    window.__TAURI__?.event?.listen('ollama-status', async ({ payload }) => {
+      const st = String(payload || '');
+      const wantsLocal = this.brainCfg().on || this.settings.localFallback;
+      if (st === 'started') {
+        this.activity?.log('ok', 'Ollama started');
+        await this.getModels(true).catch(() => {});
+        this.renderModelChip?.();
+      } else if (st.startsWith('error') && wantsLocal) {
+        toast(`Ollama didn't start: ${st.replace(/^error:\s*/, '')}`, 'error', { timeout: 12000, actions: [{ label: 'Try again', run: () => invoke('ollama_ensure').then((r) => toast(`Ollama ${r}.`, 'success')).catch((e) => toast(String(e), 'error')) }] });
+      } else if (st === 'not-installed' && wantsLocal) {
+        toast('Ollama isn\'t installed, so the local brain is off. Settings → Providers → Local model sets it up.', 'warning', { timeout: 12000 });
+      }
+    }).catch(() => {});
     if (!this.settings.onboarded && !this.isPrivate) setTimeout(() => openSetup(this).catch((e) => console.error(e)), 2500);
   }
 
@@ -145,7 +159,8 @@ class App {
 
   async checkUpdate(manual = true) {
     const info = await invoke('update_check').catch(() => null);
-    if (!info) { if (manual) toast('Couldn\'t check for updates right now.', 'warning'); return; }
+    if (!info) { if (manual) toast('Couldn\'t reach GitHub to check for updates. Check your connection.', 'warning'); return; }
+    if (!info.tag) { if (manual) toast(`You're on ${info.current}. No releases are published yet, so there's nothing to update to.`, 'info'); return; }
     const v = (x) => String(x).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
     const [a, b] = [v(info.tag), v(info.current)];
     const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));

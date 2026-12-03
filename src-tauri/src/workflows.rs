@@ -42,7 +42,7 @@ fn run(cmd: &mut Command) -> Result<String, String> {
 }
 
 /// The Python launcher that works on this PC (py on Windows, python3 elsewhere).
-fn python() -> Option<(String, Vec<String>)> {
+pub(crate) fn python() -> Option<(String, Vec<String>)> {
     let tries: Vec<(&str, Vec<&str>)> = if cfg!(windows) { vec![("py", vec!["-3"]), ("python", vec![]), ("python3", vec![])] } else { vec![("python3", vec![]), ("python", vec![])] };
     for (exe, pre) in tries {
         let mut c = Command::new(exe);

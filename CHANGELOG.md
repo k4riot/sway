@@ -6,6 +6,20 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.8.2 · 2026-12-03
+
+### Fixed
+- **Ollama starts with Sway.** If it's installed but not running, Sway starts it as it opens (the tray app on
+  Windows, or `ollama serve`), waits for it, then refreshes the models, so the local brain and the local model
+  are ready. The self-test checks it too and starts it if needed.
+- **Self-test: "pi has no models" and "brain not available" right after opening.** It read the model list
+  before Sway had loaded it. It now loads the list first (waiting for pi if it's still starting) and reports
+  Ollama separately, so the brain line says what's actually wrong.
+- **Self-test: CLI-Hub's Fix installs Python first** when it's missing, then CLI-Hub, in one window. Install
+  windows reload PATH between steps so the second step finds what the first installed.
+- **Updates: "couldn't reach GitHub" when there are simply no releases yet.** Sway now tells the two apart
+  and says you're on the latest version built from source.
+
 ## 0.8.1 · 2026-12-03
 
 A full check of every screen and command in dark and light themes and in a small window.

@@ -176,33 +176,43 @@ pub fn run(settings: &config::Settings) -> Vec<Check> {
     out
 }
 
+const PY: &str = "winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements";
+const HUB: &str = "py -3 -m pip install --user cli-anything-hub";
+
+/// Runs install steps in a visible PowerShell window (so you see progress and any prompt). PATH is reloaded
+/// after each step, so a tool installed in step one is found in step two.
+fn console(steps: &[&str], msg: &str) -> Result<String, String> {
+    if !cfg!(windows) {
+        return Err(format!("Run this yourself: {}", steps.join(" && ")));
+    }
+    let mut script = String::from("$Host.UI.RawUI.WindowTitle = 'Sway setup'\n");
+    for st in steps {
+        script.push_str(&format!(
+            "Write-Host '> {s}' -ForegroundColor Cyan\n{s}\nif ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {{ Write-Host 'That step failed (exit code' $LASTEXITCODE'). See the message above.' -ForegroundColor Red }}\n$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')\n",
+            s = st.replace('\'', "''")
+        ));
+    }
+    script.push_str("Write-Host ''\nWrite-Host '  Done. You can close this window.' -ForegroundColor Green\n");
+    let mut c = Command::new("powershell.exe");
+    c.args(["-NoProfile", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", &script]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(platform::CREATE_NEW_CONSOLE);
+    }
+    c.spawn().map_err(|e| format!("Couldn't open a window: {e}"))?;
+    Ok(msg.to_string())
+}
+
 /// Repairs what it can: installs missing tools (winget on Windows) or a workflow.
 pub fn fix(id: &str, settings: &config::Settings) -> Result<String, String> {
     match id {
+        "cli-hub" if workflows::python().is_none() => console(&[PY, HUB], "Installing Python, then CLI-Hub, in a new window. Run the self-test again when it finishes."),
         "superpowers" | "cli-anything" | "cli-hub" => workflows::install(id, settings),
-        "node" | "git" | "python" | "pi" => {
-            if !cfg!(windows) {
-                return Err(match id {
-                    "node" => "Install Node.js 22+ from nodejs.org or your package manager.",
-                    "git" => "Install Git from git-scm.com or your package manager.",
-                    "python" => "Install Python 3 from python.org or your package manager.",
-                    _ => "Install pi: npm install -g @earendil-works/pi-coding-agent",
-                }
-                .into());
-            }
-            let cmd = match id {
-                "node" => "winget install --id OpenJS.NodeJS.LTS -e --accept-source-agreements --accept-package-agreements",
-                "git" => "winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements",
-                "python" => "winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements",
-                _ => "npm install -g @earendil-works/pi-coding-agent",
-            };
-            // A visible console, so you see the install (and any prompt) happen.
-            let mut c = Command::new("cmd");
-            c.args(["/c", "start", "Sway setup", "cmd", "/k", cmd]);
-            platform::hide_console(&mut c);
-            c.spawn().map_err(|e| e.to_string())?;
-            Ok(format!("Installing in a new window: {cmd}. Restart Sway when it finishes."))
-        }
+        "python" => console(&[PY, HUB], "Installing Python (and CLI-Hub) in a new window. Run the self-test again when it finishes."),
+        "node" => console(&["winget install --id OpenJS.NodeJS.LTS -e --accept-source-agreements --accept-package-agreements"], "Installing Node.js in a new window. Restart Sway when it finishes."),
+        "git" => console(&["winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements"], "Installing Git in a new window. Restart Sway when it finishes."),
+        "pi" => console(&["npm install -g @earendil-works/pi-coding-agent"], "Installing pi in a new window. Restart Sway when it finishes."),
         _ => Err(format!("Sway can't fix '{id}' automatically.")),
     }
 }

@@ -11,8 +11,17 @@ const ICON = { ok: '✓', warn: '!', fail: '✕', run: '' };
 /** Checks only the UI can do. */
 async function uiChecks(app) {
   const out = [];
-  const all = app.modelsCache?.all || [];
-  out.push(all.length
+  // Load the list first: the cache may be empty right after Sway opens.
+  let all = [];
+  let piErr = '';
+  for (let i = 0; i < 6; i++) {
+    try { all = await app.getModels(true, { all: true }); piErr = ''; } catch (e) { piErr = String(e?.message || e); }
+    if (all.length) break;
+    await new Promise((r) => setTimeout(r, 1500)); // pi may still be starting
+  }
+  out.push(piErr && !all.length
+    ? { id: 'models', label: 'Models', state: 'warn', detail: `pi isn't answering yet (${piErr}). Run the self-test again in a moment.` }
+    : all.length
     ? { id: 'models', label: 'Models', state: 'ok', detail: `${all.length} connected · ${app.pickerModels().length} in your list` }
     : { id: 'models', label: 'Models', state: 'fail', detail: 'pi has no models yet. Connect an account or add a provider.', action: ['Connect', () => app.connect?.show?.()] });
   if (app.isPrivate) {
@@ -23,9 +32,20 @@ async function uiChecks(app) {
       : { id: 'private', label: 'Private-mode models', state: 'ok', detail: `${keys.length} selected, all available` });
   }
   const cfg = app.brainCfg?.() || {};
-  const brain = app.brainModel?.();
+  let brain = app.brainModel?.();
+  let ollama = '';
+  if (cfg.on || app.settings.localFallback) {
+    // Start Ollama if it isn't running (Sway also does this when it opens).
+    try { ollama = await invoke('ollama_ensure'); } catch (e) { ollama = `error: ${e}`; }
+    if (ollama === 'started') { try { all = await app.getModels(true, { all: true }); } catch {} brain = app.brainModel?.(); }
+    out.push(ollama === 'running' || ollama === 'started'
+      ? { id: 'ollama', label: 'Ollama', state: 'ok', detail: ollama === 'started' ? 'Was stopped; Sway started it.' : 'Running on port 11434.' }
+      : ollama === 'not-installed'
+        ? { id: 'ollama', label: 'Ollama', state: 'fail', detail: 'Not installed: the local brain and local model need it.', action: ['Set up', () => app.connect?.show?.()] }
+        : { id: 'ollama', label: 'Ollama', state: 'fail', detail: String(ollama).replace(/^error:\s*/, ''), action: ['Start', () => invoke('ollama_ensure').then((r) => toast(`Ollama ${r}.`, 'success')).catch((e) => toast(String(e), 'error'))] });
+  }
   if (!cfg.on) out.push({ id: 'brain', label: 'Local brain', state: 'warn', detail: 'Off: tasks aren\'t routed to the best model or checked against your request.', action: ['Turn on', () => app.updateSettings({ localBrain: { ...(app.settings.localBrain || {}), on: true } }).then(() => toast('Local brain is on.', 'success'))] });
-  else if (!brain) out.push({ id: 'brain', label: 'Local brain', state: 'fail', detail: `On, but its model (${cfg.model}) isn't available. Is Ollama running?` });
+  else if (!brain) out.push({ id: 'brain', label: 'Local brain', state: 'fail', detail: ollama === 'running' || ollama === 'started' ? `Ollama is running, but the brain's model (${cfg.model}) isn't there. Settings → Providers → Local model downloads it again.` : `Its model (${cfg.model}) needs Ollama running.`, action: ['Set up', () => app.connect?.show?.()] });
   else {
     const t0 = performance.now();
     try {
@@ -52,7 +72,9 @@ async function uiChecks(app) {
     out.push({ id: 'notify', label: 'Notifications', state: st === 'granted' ? 'ok' : 'warn', detail: st === 'granted' ? (app.notify.enabled() ? 'On: you hear about finished tasks, questions and sign-ins.' : 'Allowed, but turned off in Settings.') : 'Not allowed yet.', action: st === 'granted' ? null : ['Allow', () => app.notify.request()] });
   }
   const upd = await invoke('update_check').catch(() => null);
-  out.push(upd
+  out.push(upd && !upd.tag
+    ? { id: 'update', label: 'Updates', state: 'ok', detail: `You're on ${upd.current}, built from source. No releases are published on GitHub yet, so there's nothing to update to.` }
+    : upd
     ? { id: 'update', label: 'Updates', state: upd.tag && upd.tag.replace(/^v/, '') !== upd.current ? 'warn' : 'ok', detail: upd.tag && upd.tag.replace(/^v/, '') !== upd.current ? `${upd.tag} is available (you have ${upd.current}).` : `Up to date (${upd.current}).`, action: upd.tag && upd.tag.replace(/^v/, '') !== upd.current ? ['Update', () => app.checkUpdate(true)] : null }
     : { id: 'update', label: 'Updates', state: 'warn', detail: "Couldn't reach GitHub to check for updates (offline, or no release published yet)." });
   return out;

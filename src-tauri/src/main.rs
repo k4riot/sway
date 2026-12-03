@@ -518,18 +518,31 @@ fn pc_profile() -> Option<Value> {
     serde_json::from_str(&t).ok()
 }
 
+
+/// Makes sure Ollama is running (starts it if installed). "running", "started" or "not-installed".
+#[tauri::command]
+async fn ollama_ensure() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| providers::ollama_ensure(std::time::Duration::from_secs(20)).map(String::from)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn update_check() -> Option<Value> {
     tauri::async_runtime::spawn_blocking(|| {
-        let url = "https://api.github.com/repos/k4riot/sway/releases/latest";
-        let body = if cfg!(windows) {
-            plugins::run_powershell_capture(&format!(
-                "$ProgressPreference='SilentlyContinue'; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 -Headers @{{'User-Agent'='Sway'}} '{url}').Content"
-            ))
-        } else {
-            rpc::run_capture("curl", &["-fsSL".into(), "-m".into(), "8".into(), "-H".into(), "User-Agent: Sway".into(), url.into()], std::time::Duration::from_secs(10))
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-        }?;
+        let fetch = |url: &str| -> Option<String> {
+            if cfg!(windows) {
+                plugins::run_powershell_capture(&format!(
+                    "$ProgressPreference='SilentlyContinue'; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 -Headers @{{'User-Agent'='Sway'}} '{url}').Content"
+                ))
+            } else {
+                rpc::run_capture("curl", &["-fsSL".into(), "-m".into(), "8".into(), "-H".into(), "User-Agent: Sway".into(), url.into()], std::time::Duration::from_secs(10))
+                    .map(|b| String::from_utf8_lossy(&b).into_owned())
+            }
+        };
+        let current = env!("CARGO_PKG_VERSION");
+        let Some(body) = fetch("https://api.github.com/repos/k4riot/sway/releases/latest") else {
+            // No release yet (GitHub answers 404) versus offline: the repo itself answers if we're online.
+            return fetch("https://api.github.com/repos/k4riot/sway").map(|_| json!({ "current": current, "tag": null, "url": "https://github.com/k4riot/sway" }));
+        };
         let v: Value = serde_json::from_str(&body).ok()?;
         let tag = v.get("tag_name")?.as_str()?.to_string();
         // The installer for this OS, for one-click updates.
@@ -1144,6 +1157,15 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(state)
+        .setup(|app| {
+            // Ollama runs the local brain and the unlimited local model: start it with Sway.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let r = providers::ollama_ensure(std::time::Duration::from_secs(25));
+                let _ = tauri::Emitter::emit(&handle, "ollama-status", match &r { Ok(s) => s.to_string(), Err(e) => format!("error: {e}") });
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_launch,
             save_settings,
@@ -1247,6 +1269,7 @@ fn main() {
             memory_add,
             update_install,
             pc_profile,
+            ollama_ensure,
             clone_starter,
             voice_type,
         ])

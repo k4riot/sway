@@ -321,6 +321,7 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'memory_set': localStorage.setItem('mock.mem', args.text); return null;
         case 'memory_add': { const t = localStorage.getItem('mock.mem') || '# Project memory: runtime\n\n'; localStorage.setItem('mock.mem', t + `## ${args.section}\n- ${args.line}\n\n`); return null; }
         case 'update_install': return null;
+        case 'ollama_ensure': return 'running';
         case 'pc_profile': return { scanned: new Date().toISOString(), platform: 'win32', os: 'Microsoft Windows 11 Pro', build: '26100', arch: '64-bit', cpu: 'AMD Ryzen 9 7950X3D 16-Core Processor', cores: 32, ramGb: 64, gpu: 'NVIDIA GeForce RTX 4090', drives: 'C: 412 GB free; F: 1630 GB free', tools: { git: 'git version 2.47.1', node: 'v20.11.0', python: 'Python 3.12.4', cargo: 'cargo 1.83.0', dotnet: '9.0.100' }, visualStudio: 'Visual Studio Community 2022', wdk: true };
         case 'voice_type': window.__voice = (window.__voice || 0) + 1; return null;
         // parallel agents

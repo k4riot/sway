@@ -537,3 +537,78 @@ Write-Host '  Done. Close this window and press "Check again" in Sway.' -Foregro
         Err(format!("Run: ollama pull {model}"))
     }
 }
+
+/// Is the Ollama server answering on its default port?
+pub fn ollama_running() -> bool {
+    use std::net::{SocketAddr, TcpStream};
+    let addr: SocketAddr = "127.0.0.1:11434".parse().unwrap();
+    TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(400)).is_ok()
+}
+
+/// Where Ollama is installed, preferring the Windows tray app (it runs the server and restarts it).
+pub fn ollama_paths() -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
+    let mut app = None;
+    let mut cli = None;
+    if cfg!(windows) {
+        if let Ok(la) = std::env::var("LOCALAPPDATA") {
+            let dir = std::path::PathBuf::from(la).join("Programs").join("Ollama");
+            if dir.join("ollama app.exe").is_file() { app = Some(dir.join("ollama app.exe")); }
+            if dir.join("ollama.exe").is_file() { cli = Some(dir.join("ollama.exe")); }
+        }
+    } else if cfg!(target_os = "macos") && std::path::Path::new("/Applications/Ollama.app").exists() {
+        app = Some(std::path::PathBuf::from("/Applications/Ollama.app"));
+    }
+    if cli.is_none() {
+        cli = platform::which(if cfg!(windows) { "ollama.exe" } else { "ollama" }, &|_: &std::path::Path| false);
+    }
+    (app, cli)
+}
+
+/// Starts Ollama if it's installed and not running, then waits up to `wait` for it to answer.
+/// Returns "running" (already up), "started", "not-installed", or an error.
+pub fn ollama_ensure(wait: std::time::Duration) -> Result<&'static str, String> {
+    if ollama_running() {
+        return Ok("running");
+    }
+    let (app, cli) = ollama_paths();
+    if app.is_none() && cli.is_none() {
+        return Ok("not-installed");
+    }
+    let spawned = if let Some(a) = &app {
+        if cfg!(target_os = "macos") {
+            std::process::Command::new("open").args(["-g", "-a"]).arg(a).spawn().map(|_| ())
+        } else {
+            let mut c = std::process::Command::new(a);
+            platform::hide_console(&mut c);
+            c.spawn().map(|_| ())
+        }
+    } else {
+        let mut c = std::process::Command::new(cli.as_ref().unwrap());
+        c.arg("serve").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        platform::hide_console(&mut c);
+        c.spawn().map(|_| ())
+    };
+    spawned.map_err(|e| format!("Couldn't start Ollama: {e}"))?;
+    let until = std::time::Instant::now() + wait;
+    while std::time::Instant::now() < until {
+        if ollama_running() {
+            return Ok("started");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+    // The tray app sometimes only opens its window; fall back to the server itself.
+    if app.is_some() {
+        if let Some(c) = &cli {
+            let mut cmd = std::process::Command::new(c);
+            cmd.arg("serve").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            platform::hide_console(&mut cmd);
+            let _ = cmd.spawn();
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while std::time::Instant::now() < until {
+                if ollama_running() { return Ok("started"); }
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+        }
+    }
+    Err("Ollama started but isn't answering on port 11434 yet.".into())
+}
