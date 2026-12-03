@@ -30,6 +30,11 @@ runs out of quota, and has a PIN-locked <b>Private mode</b> that keeps its chats
 
 ## 🆕 What's new
 
+**0.2.0:** ⚡ **parallel agents** that split one task across several models at once · ↶ **rewind** any message ·
+🧠 a local brain that **learns** which models do the best work for you · 📊 usage meter and brain stats ·
+🎙️ talk to build · Anthropic's **plugin marketplaces and starter kits** built in · macOS & Linux builds (beta).
+[Full changelog →](CHANGELOG.md)
+
 <table>
   <tr>
     <td width="64%"><img src="docs/screenshots/live.png" alt="Live view next to the chat"></td>
@@ -392,6 +397,11 @@ Remove everything with `uninstall.ps1`. Your pi sessions are never modified.
 | Give a model its own personality or rules | Routing → Models → **Instructions** |
 | Stop worrying about rate limits | nothing: auto failover is on by default |
 | Use several accounts for one provider | Providers → **Accounts** on that provider |
+| Split a big task across several models at once | Type it, then press the parallel agents button (or `/swarm <task>`) |
+| Undo what the agent did | Hover your message → **Rewind** (or `/rewind`) |
+| See what each model did and saved | `/stats` (brain stats) and `/usage` (usage meter) |
+| Talk instead of typing | The mic button or Ctrl+Shift+Space |
+| Start from Anthropic's starter repos | Plugins → **Starter kits** |
 | Let a local model route every task | Providers → Local models → **Make it the brain** |
 | Get an unlimited local fallback | Providers → Local models → **Install Ollama and the model** |
 | Watch the agent work | `/live` or the Live button in the header |

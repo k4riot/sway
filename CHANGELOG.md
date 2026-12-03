@@ -4,6 +4,46 @@ All notable changes to Sway. The newest changes are at the top.
 
 ## Unreleased
 
+_Nothing yet._
+
+## 0.2.0 · 2026-12-03
+
+### ✨ Highlights
+- **Parallel agents.** Type a big task and press the parallel agents button (or `/swarm <task>`). A planner
+  splits it into independent parts; each part runs in its own pi, in its own git worktree, on the model best
+  suited to it (spread across your models so one rate limit doesn't stall them all). Agents that hit a limit
+  move to another model. When they finish, their changes are merged into your project as normal edits (3-way,
+  conflicts marked), and your main model reviews the combined result and runs the checks. Watch every agent in
+  the Live view. Up to 8 at once (Routing → Failover → Parallel agents).
+- **Rewind.** Sway snapshots your project before every message (a shadow git repo in Sway's own folder; your
+  own git history is never touched, and non-git folders work too). Hover any message and press **Rewind** to put
+  your files back as they were when you sent it, with a preview of what changes. Rewinds can be undone.
+  `/rewind` lists every snapshot.
+- **A brain that learns.** The local brain now records how each model actually did on each kind of task
+  (finished or failed, how long, how many tokens) and reads that track record when it routes. **Brain stats**
+  (`/stats`) shows success rates per model and what free and subscription models saved you.
+- **Instant answers.** Super simple messages are answered by the local brain directly in about a second,
+  without starting the agent (no loops, no 20K-token prompt).
+- **Usage meter** (`/usage`): tokens used today per model, which models are out and when they're back, and
+  every account's status.
+- **Talk to build.** The mic button (or Ctrl+Shift+Space) starts Windows voice typing in the message box.
+- **Anthropic's repos built in.** The Plugins directory now reads three Anthropic marketplaces: the official
+  plugins, **knowledge-work-plugins** (sales, marketing, finance, legal and more specialists) and **Agent
+  Skills** (the skills behind Claude's Word, PDF, slide and spreadsheet work). New **Starter kits**:
+  launch-your-agent, claude-code-playground, claude-quickstarts and the prompt engineering tutorial, cloned
+  into your Projects folder and opened in one click.
+
+### Added
+- Update check: Sway tells you when a newer version is published (`/update` to check now).
+- macOS and Linux builds (beta) in the release workflow, with compile checks in CI.
+- A winget manifest (`packaging/winget`) for `winget install k4riot.Sway`.
+
+### Fixed
+- The installer closes a running Sway instead of failing the update.
+- Local model setups get a 32K–64K context window, so answers aren't cut off after a few hundred tokens.
+
+## Earlier (0.1.x)
+
 ### ✨ Highlights
 - **Local brain**. Your local model can now run the show: it reads each task and hands it to the best of
   your models (subscriptions and free first, the strongest for hard work), with ranked backups for limits and
