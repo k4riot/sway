@@ -89,6 +89,15 @@ class App {
     this.pi.exitHandler = (p) => this.#onExit(p);
     this.pi.uiHandler = (req) => this.#onUiRequest(req);
     this.activity = new Activity(this);
+    // Private mode is a hard boundary: no code path may switch pi to a model you didn't pick.
+    const send = this.pi.send.bind(this.pi);
+    this.pi.send = (cmd, ...rest) => {
+      if (cmd?.type === 'set_model' && !this.allowedModel(`${cmd.provider}/${cmd.modelId}`)) {
+        this.activity?.log('warn', `Blocked ${cmd.provider}/${cmd.modelId}: not one of your private-mode models`);
+        return Promise.reject(new Error(`${cmd.modelId} isn't one of your private-mode models`));
+      }
+      return send(cmd, ...rest);
+    };
     this.pi.onEvent((rec) => this.#onEvent(rec));
     await this.pi.attach();
 
@@ -337,6 +346,17 @@ class App {
     return this.pickerModels(list);
   }
 
+  /** In private mode only the models you picked may be used (plus the local brain, which runs on your PC). */
+  allowedModel(m) {
+    if (!m || !this.isPrivate) return true;
+    const keys = this.settings.privateModels || [];
+    if (!keys.length) return true;
+    const k = typeof m === 'string' ? m : keyOf(m);
+    if (keys.includes(k)) return true;
+    const b = this.brainCfg?.();
+    return !!b?.on && b.model === k;
+  }
+
   /** The picker's list (sync): private models, or free + subscription unless "Show all" is on. */
   pickerModels(list = this.modelsCache?.all || []) {
     if (this.isPrivate) {
@@ -398,12 +418,16 @@ class App {
    *  With no backups chosen, every model in the picker list is a backup (best suited first). */
   effectiveRoute() {
     const route = this.activeRoute();
-    if (route) return route;
+    if (route) {
+      if (!this.isPrivate) return route;
+      const models = (route.models || []).filter((k) => this.allowedModel(k));
+      return { ...route, main: this.allowedModel(route.main) ? route.main : models[0], models };
+    }
     const cfg = this.failoverCfg();
     if (!cfg.enabled || !this.homeKey) return null;
     // The unlimited local model is never an ordinary backup: it is the last stop (see overflowModels).
-    const backups = (cfg.models.length ? cfg.models : this.pickerModels().map(keyOf)).filter((k) => !this.settings.localFallback || k !== 'ollama/sway-local');
-    const models = [this.homeKey, ...backups.filter((k) => k !== this.homeKey)];
+    const backups = (cfg.models.length ? cfg.models : this.pickerModels().map(keyOf)).filter((k) => (!this.settings.localFallback || k !== 'ollama/sway-local') && this.allowedModel(k));
+    const models = [this.homeKey, ...backups.filter((k) => k !== this.homeKey)].filter((k) => this.allowedModel(k));
     if (models.length < 2 && !cfg.overflow) return null; // with overflow, your other connected models are the backups
     return { id: '__failover', implicit: true, auto: !cfg.models.length, name: 'Auto failover', strategy: 'priority', main: this.homeKey, models };
   }
@@ -595,14 +619,17 @@ class App {
     const cfg = this.brainCfg();
     // Best quality looks at every connected model you can use without paying per token
     // (subscriptions and free), plus paid ones if you allow them.
+    // Only models you've selected count: your private-mode list, or the picker list (free + subscription,
+    // or everything with "Show all"). Quality mode adds paid ones from that list only if you allow it.
+    const mine = this.pickerModels(all);
     const base = route ? this.router.members(route, all)
-      : cfg.priority === 'quality' ? all.filter((m) => isSubscription(m) || isFree(m) || cfg.allowPaid)
-      : this.pickerModels();
+      : cfg.priority === 'quality' ? (this.isPrivate ? mine : mine.filter((m) => isSubscription(m) || isFree(m) || cfg.allowPaid))
+      : mine;
     const seen = new Set();
     const out = [];
     for (const m of [...base, ...(cfg.priority === 'quality' && !cfg.allowPaid ? [] : this.overflowModels(ctx))]) {
       const k = keyOf(m);
-      if (seen.has(k) || k === keyOf(brain) || k === LOCAL_FALLBACK || this.router.coolingDown(k)) continue;
+      if (seen.has(k) || k === keyOf(brain) || k === LOCAL_FALLBACK || this.router.coolingDown(k) || !this.allowedModel(m)) continue;
       seen.add(k);
       out.push(m);
     }
@@ -849,7 +876,12 @@ class App {
     const local = this.settings.localFallback ? all.find((m) => keyOf(m) === 'ollama/sway-local') : null;
     const cloud = all.filter((m) => m !== local);
     const listed = cloud.filter(isListed);
-    const rest = this.settings.showAllModels || this.isPrivate ? cloud.filter((m) => !isListed(m)) : [];
+    if (this.isPrivate && (this.settings.privateModels || []).length) {
+      // Private mode never overflows past the models you picked.
+      const mine = this.pickerModels(cloud);
+      return [...rankBest(mine, ctx), ...(local && this.allowedModel(local) ? [local] : [])];
+    }
+    const rest = this.settings.showAllModels ? cloud.filter((m) => !isListed(m)) : [];
     return [...rankBest(listed, ctx), ...rankBest(rest, ctx), ...(local ? [local] : [])];
   }
 

@@ -6,6 +6,15 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.6.1 · 2026-12-03
+
+### Fixed
+- **Private mode only ever uses the models you picked.** The best-quality ranking, failover, overflow, routes
+  and swarm agents could reach for other connected models (e.g. GPT, Terra, Cyber). Every one of those paths
+  now uses only your private-mode list (plus the local brain, which runs on your PC), and as a last
+  safeguard any attempt to switch to another model is blocked and logged in Activity. Outside private mode,
+  routing also sticks to the models in your picker list.
+
 ## 0.6.0 · 2026-12-03
 
 ### ✨ Highlights

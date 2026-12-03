@@ -88,7 +88,7 @@ export class Swarm {
   /** Models the agents can use: the brain's candidates (your list, then other connected ones). */
   candidates() {
     const c = this.app.brainCandidates?.({}) || [];
-    return c.length ? c : (this.app.modelsCache?.all || []).filter((m) => m.provider !== 'ollama');
+    return c.length ? c : this.app.pickerModels().filter((m) => m.provider !== 'ollama' && this.app.allowedModel(m));
   }
 
   async run(task) {

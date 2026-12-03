@@ -1,6 +1,6 @@
 [package]
 name = "pi-app"
-version = "0.6.0"
+version = "0.6.1"
 description = "Pi desktop app: a GUI for the pi coding agent, with terminal hand-off"
 edition = "2021"
 rust-version = "1.80"
