@@ -3,7 +3,7 @@
 import { invoke } from './bridge.js';
 import { editInstructions, hasInstructions } from './modelnotes.js';
 import { h, ICONS, modal, toast, confirmDialog } from './ui.js';
-import { STRATEGIES, keyOf } from './router.js';
+import { keyOf } from './router.js';
 import { groupedChecklist, orderList, byProvider, caps, modelName, isSubscription } from './modelui.js';
 
 const ORDERING = [

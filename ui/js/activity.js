@@ -70,7 +70,14 @@ export class Activity {
       this.stats, this.chips, this.search, this.list,
       h('button.act-jump', { on: { click: () => { this.follow = true; this.list.scrollTop = this.list.scrollHeight; } } }, 'Jump to latest ↓'));
     document.body.append(this.el);
-    document.addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) { e.preventDefault(); this.toggle(); } });
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) { e.preventDefault(); this.toggle(); return; }
+      // Esc closes the side drawer when nothing else (a dialog, a menu, a text field) is taking it.
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('#modal-root > *') && !e.target.closest?.('textarea, input')) {
+        if (this.app.queue?.open) { this.app.queue.toggle(false); e.preventDefault(); }
+        else if (this.open) { this.toggle(false); e.preventDefault(); }
+      }
+    });
   }
 
   toggle(force) {

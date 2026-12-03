@@ -410,6 +410,25 @@ export function openSettings(app) {
       row('Private mode', 'A separate, PIN-locked workspace with its own chats, memory and models',
         h('button.btn.sm', { on: { click: () => { m.close(); priv.open(); } } }, priv.status.configured ? 'Open…' : 'Set up…')));
 
+  const nset = s.notifications && typeof s.notifications === 'object' ? s.notifications : {};
+  const qset = s.queue && typeof s.queue === 'object' ? s.queue : {};
+  const mset = s.memory && typeof s.memory === 'object' ? s.memory : {};
+  const swaySec = h('div',
+    h('div.settings-sec', 'Sway'),
+    row('Local brain & routing', (() => { const b = app.brainCfg(); return b.on ? `On · ${b.priority === 'quality' ? 'best quality' : b.priority} · ${b.strict ? 'strict' : 'lenient'} checks` : 'Off'; })(),
+      h('button.btn.sm', { on: { click: () => { m.close(); import('./routing.js').then((r) => r.openRouting(app)); } } }, 'Configure…')),
+    row('Notifications', 'When you\'re in another app: task done, sign-off, questions, sign-ins, errors, queue',
+      sw(nset.on !== false, (v) => { s.notifications = { ...nset, on: v }; })),
+    row('Ask me before a task counts as done', 'The Yes / No sign-off after work passes the check',
+      sw(s.signoff !== false, (v) => { s.signoff = v; })),
+    row('Project memory', 'Remember conventions, decisions and what you approved or sent back, per project',
+      h('div.row', sw(mset.on !== false, (v) => { s.memory = { ...mset, on: v }; }), h('button.btn.sm', { on: { click: () => { m.close(); app.showMemory(); } } }, 'Open…'))),
+    row('Queue: fresh chat per task', null, sw(qset.fresh !== false, (v) => { s.queue = { ...(s.queue || qset), fresh: v }; })),
+    row("Queue: don't wait for my sign-off", 'Move on when the brain passes the work; review later', sw(qset.unattended === true, (v) => { s.queue = { ...(s.queue || qset), unattended: v }; })),
+    row('Self-test & setup', 'Check every part of Sway on this PC, or walk through setup again',
+      h('div.row', h('button.btn.sm', { on: { click: () => { m.close(); runDoctor(app); } } }, 'Run self-test'), h('button.btn.sm', { on: { click: () => { m.close(); openSetup(app); } } }, 'Setup…'), h('button.btn.sm', { on: { click: () => app.checkUpdate(true) } }, 'Check for updates'))),
+  );
+
   const provSec = h('div',
     h('div.settings-sec', 'Providers'),
     row('Providers & API keys', 'Subscriptions, API keys for common providers, local models and custom endpoints',
@@ -432,7 +451,7 @@ export function openSettings(app) {
 
   const m = modal({
     title: 'Settings', wide: true,
-    body: h('div.modal-body', runtime, provSec, privSec, appSec),
+    body: h('div.modal-body', swaySec, runtime, provSec, privSec, appSec),
     footer: [
       h('button.btn', { on: { click: () => m.close() } }, 'Cancel'),
       h('button.btn.primary', {

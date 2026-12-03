@@ -90,7 +90,7 @@ export class Insights {
     const body = h('div.modal-body',
       h('div.in-cards',
         card(`$${t.saved.toFixed(2)}`, `saved by free & subscription models (vs ${REF.name})`, '.good'),
-        card(`${pct}%`, `of ${t.tasks} tasks done without paying per token`),
+        card(t.tasks ? `${pct}%` : '—', t.tasks ? `of ${t.tasks} task${t.tasks === 1 ? '' : 's'} done without paying per token` : 'tasks done without paying per token (none yet)'),
         card(`$${t.spent.toFixed(2)}`, 'spent on pay-per-token models (last 14 days)')),
       t.rows.length ? h('table.in-table',
         h('thead', h('tr', h('th', 'Model'), h('th', 'Tasks'), h('th', 'Success'), h('th', 'Avg time'), h('th', 'Tokens'))),

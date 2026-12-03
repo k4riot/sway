@@ -73,7 +73,7 @@
 /* Base --------------------------------------------------------------------- */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; overflow: clip; }
 body {
   background: var(--bg); color: var(--text);
   font: var(--fs)/1.6 var(--font-ui);
@@ -158,12 +158,12 @@ body.sb-hidden #sb-open { display: inline-flex; }
 .sb-btn.ghost { padding: 7px 10px; }
 
 /* Main column -------------------------------------------------------------- */
-#main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+#main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; container: main / inline-size; transition: margin-right .18s var(--ease, ease); }
 #topbar {
   height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px;
   border-bottom: 1px solid var(--border); background: var(--bg);
 }
-.title-wrap { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1; }
+.title-wrap { display: flex; align-items: baseline; gap: 10px; min-width: 90px; flex: 1; }
 .session-title {
   font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46%;
   padding: 3px 6px; border-radius: 6px;
@@ -1484,8 +1484,11 @@ html[data-private] .cx-logo { background: linear-gradient(180deg, rgba(255, 255,
 .alert.info { border-left: 3px solid var(--c-start); }
 
 /* ================= activity panel ================= */
-.activity { position: fixed; top: 52px; right: 0; bottom: 0; width: 400px; z-index: 40; display: flex; flex-direction: column; background: var(--bg-elev, var(--bg)); border-left: 1px solid var(--border); box-shadow: -12px 0 30px rgba(0,0,0,.25); }
-body.activity-open .main, body.activity-open #main { margin-right: 400px; }
+.activity { position: fixed; top: 52px; right: 0; bottom: 0; width: var(--drawer); z-index: 40; display: flex; flex-direction: column; background: var(--bg-elev, var(--bg)); border-left: 1px solid var(--border); box-shadow: -12px 0 30px rgba(0,0,0,.25); }
+:root { --drawer: clamp(320px, 30vw, 420px); }
+body.activity-open #main { margin-right: var(--drawer); }
+/* Narrow windows: the drawer floats over the chat instead of squeezing it. */
+@media (max-width: 1040px) { body.activity-open #main { margin-right: 0; } .activity { box-shadow: -18px 0 40px rgba(0,0,0,.35); } }
 #btn-activity.on { color: var(--c-start); background: var(--hover); }
 .act-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 8px; border-bottom: 1px solid var(--border); gap: 8px; }
 .act-title { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 13.5px; }
@@ -1618,3 +1621,16 @@ body.popout .brain-view .bg-bar > .icon-btn:last-child { display: none; }
 .su-kv b { font-weight: 550; word-break: break-word; }
 .su-card { border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .su-kinds { display: flex; flex-direction: column; gap: 6px; padding-left: 22px; }
+
+/* ---- header on a narrow chat area: keep the title readable ---- */
+@container main (max-width: 860px) {
+  .cwd-chip { display: none; }
+  .session-title { max-width: 100%; }
+  .top-actions .chip:not(#model-chip) > span:not(.chip-dot):not(.badge) { display: none; }
+  #model-chip { max-width: 180px; }
+  #model-chip .chip-sub { display: none; }
+}
+@container main (max-width: 640px) {
+  #model-chip { max-width: 120px; }
+  .top-actions { gap: 2px; }
+}

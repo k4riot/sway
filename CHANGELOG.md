@@ -6,6 +6,25 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.8.1 · 2026-12-03
+
+A full check of every screen and command in dark and light themes and in a small window.
+
+### Fixed
+- **Side panels on small windows.** Activity and Queue no longer squeeze the chat into a strip: below about
+  1040 px they float over it, and on wider screens they size to the window.
+- **Header with a panel open.** The chat title stays readable (it used to shrink to one letter): the folder
+  chip hides and the header buttons turn into icons when space is tight.
+- **Window could scroll by itself**, pushing the top bar off-screen at smaller sizes.
+- **Escape closes** the Activity and Queue panels.
+- **Brain stats** says "none yet" instead of "0% of 0 tasks" before any task is recorded.
+- The message box says "Ask Sway anything".
+
+### Improved
+- **Settings → Sway**: the local brain, notifications, the sign-off question, project memory, the queue's
+  options, and buttons for the self-test, guided setup and checking for updates, all in one place.
+- CI runs on current GitHub Actions (Node 22/24); unused code removed.
+
 ## 0.8.0 · 2026-12-03
 
 ### ✨ Highlights

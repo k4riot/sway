@@ -1,6 +1,6 @@
 // Model picker (pins, right-click menu, auto routes) and the auto-route editor.
 
-import { h, ICONS, picker, modal, toast, contextMenu, copyText, confirmDialog, fmtTokens } from './ui.js';
+import { h, ICONS, picker, toast, contextMenu, copyText, confirmDialog } from './ui.js';
 import { STRATEGIES, keyOf } from './router.js';
 import { openRouting } from './routing.js';
 import { caps } from './modelui.js';
