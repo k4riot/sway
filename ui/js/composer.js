@@ -32,6 +32,13 @@ export class Composer {
     this.sendBtn.addEventListener('click', () => (this.app.state.isStreaming && !this.hasContent() ? this.app.abort() : this.submit('auto')));
     document.getElementById('btn-attach').addEventListener('click', () => this.pickFiles());
     document.getElementById('btn-slash').addEventListener('click', () => { this.setText('/', true); this.#onInput(); });
+    document.getElementById('btn-voice').addEventListener('click', () => this.app.voice());
+    document.getElementById('btn-swarm').addEventListener('click', () => {
+      const t = this.input.value.trim();
+      if (t && !t.startsWith('/')) { this.setText('', true); this.app.swarm.run(t); }
+      else { this.setText('/swarm ', true); this.#onInput(); }
+    });
+    document.addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && e.code === 'Space') { e.preventDefault(); this.app.voice(); } });
     this.#setupDrop();
     this.refresh();
   }

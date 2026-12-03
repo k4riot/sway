@@ -202,12 +202,12 @@ export function picker({ title, subtitle, items, placeholder = 'Search…', onPi
   });
 }
 
-export function confirmDialog({ title, message, okLabel = 'OK', cancelLabel = 'Cancel', danger = false, timeout }) {
+export function confirmDialog({ title, message, html, okLabel = 'OK', cancelLabel = 'Cancel', danger = false, timeout }) {
   return new Promise((resolve) => {
     let result = false;
     const ok = h('button.btn' + (danger ? '.danger' : '.primary'), { on: { click: () => { result = true; m.close(); } } }, okLabel);
     const cancel = h('button.btn', { on: { click: () => m.close() } }, cancelLabel);
-    const body = h('div.modal-body', h('div', { style: { whiteSpace: 'pre-wrap', color: 'var(--text-2)' } }, message || ''));
+    const body = h('div.modal-body', html ? h('div', { style: { color: 'var(--text-2)' }, html }) : h('div', { style: { whiteSpace: 'pre-wrap', color: 'var(--text-2)' } }, message || ''));
     const m = modal({ title, body, footer: [cancel, ok], onClose: () => resolve(result) });
     if (timeout) attachTimeout(m, timeout);
     ok.focus();

@@ -108,6 +108,17 @@ export async function openRouting(app, opts = {}) {
       h('div.field.row-inline', { style: { margin: '6px 0 10px', display: 'flex', gap: '10px', alignItems: 'center' } }, h('span.label', 'Hand poor work to another model'), redos));
   }
 
+  function swarmRow() {
+    const cur = app.swarm.cfg();
+    const save = (patch) => app.updateSettings({ swarm: { ...app.swarm.cfg(), ...patch } });
+    const n = h('select', { style: { width: 'auto', minWidth: '130px' } }, ...[2, 3, 4, 5, 6, 8].map((v) => h('option', { value: String(v), selected: v === cur.agents }, `${v} agents`)));
+    n.addEventListener('change', () => save({ agents: Number(n.value) }));
+    return h('div',
+      h('div.help', { style: { margin: '2px 0 8px' } }, 'Type a big task and press the parallel agents button (or /swarm). Sway plans it into parts, runs each part in its own copy of the project on the best model for it, then merges everything back as normal edits.'),
+      h('div.field.row-inline', { style: { margin: '4px 0 8px', display: 'flex', gap: '10px', alignItems: 'center' } }, h('span.label', 'Up to'), n),
+      toggleRow('Lead reviews the combined result', 'After merging, your main model makes the parts work together and runs the checks', cur.review, (v) => save({ review: v })));
+  }
+
   function failoverTab() {
     const cfg = { ...app.failoverCfg(), models: [...app.failoverCfg().models] };
     const selected = new Set(cfg.models);
@@ -138,6 +149,8 @@ export async function openRouting(app, opts = {}) {
       toggleRow('Use my other models when all of these are out', 'If every backup is out of quota or credit, keep going on another connected model instead of stopping (free and subscription first)', cfg.overflow, (v) => { cfg.overflow = v; }),
       h('div.settings-sec', 'Advisor'),
       advisorRow(),
+      h('div.settings-sec', 'Parallel agents'),
+      swarmRow(),
       h('div.settings-sec', 'Model order'),
       h('div.field', { style: { margin: '6px 0 10px' } },
         seg([['best', 'Auto (best suited)'], ['list', 'Manual (my order)']], cfg.order, (v) => { cfg.order = v; order.set(cfg.models, { manual: v === 'list' }); }),

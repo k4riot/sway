@@ -41,7 +41,14 @@ const CONNECTORS = [
 /** Popular skill collections outside the official marketplace. */
 const EXTRA_SKILLS = [
   { name: 'Superpowers', description: 'Core skills library: TDD, debugging, planning and collaboration', repo: 'obra/superpowers', path: '', kind: 'Skills' },
-  { name: 'Anthropic Agent Skills', description: 'Official example skills: documents, design, testing and more', repo: 'anthropics/skills', path: '', kind: 'Skills' },
+];
+
+/** Anthropic's starter repos: a head start you clone and open, not a plugin you install. */
+const STARTERS = [
+  { repo: 'anthropics/launch-your-agent', name: 'Launch your agent', desc: 'Interviews you about your idea, launches your own Claude agent and puts it on a schedule', claude: '/launch-your-agent' },
+  { repo: 'anthropics/claude-code-playground', name: 'Claude Code playground', desc: 'Setups, CLAUDE.md files, hooks and skills Anthropic\'s own team works with', claude: '' },
+  { repo: 'anthropics/claude-quickstarts', name: 'Claude quickstarts', desc: 'Working apps to copy and ship: a support bot, a financial data analyst and more' },
+  { repo: 'anthropics/prompt-eng-interactive-tutorial', name: 'Prompt engineering tutorial', desc: 'Anthropic\'s own interactive course on writing prompts that work' },
 ];
 
 const favicon = (domain) => `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`;
@@ -175,17 +182,36 @@ export class PluginsView {
         const done = !!installed[p.name];
         rows.push(this.row({
           img: avatar(p.repo), name: p.name, verified: p.repo.startsWith('anthropics/'), desc: p.description,
-          meta: [p.kind || (p.category ? p.category[0].toUpperCase() + p.category.slice(1) : 'Plugin'), h('span.pd-repo', h('span.pd-gh', { html: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5a3.9 3.9 0 0 1 1-2.7 3.6 3.6 0 0 1 .1-2.7s.8-.3 2.8 1a9.5 9.5 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .6 1.4.2 2.4.1 2.7a3.9 3.9 0 0 1 1 2.7c0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg>'  }), p.repo + (p.path && p.repo !== 'anthropics/claude-plugins-official' ? '/' + p.path : ''))],
+          meta: [p.kind || (p.category ? p.category[0].toUpperCase() + p.category.slice(1) : 'Plugin'), p.marketplace && p.marketplace !== 'Claude official' ? p.marketplace : null, h('span.pd-repo', h('span.pd-gh', { html: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5a3.9 3.9 0 0 1 1-2.7 3.6 3.6 0 0 1 .1-2.7s.8-.3 2.8 1a9.5 9.5 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .6 1.4.2 2.4.1 2.7a3.9 3.9 0 0 1 1 2.7c0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg>'  }), p.repo + (p.path && p.repo !== 'anthropics/claude-plugins-official' ? '/' + p.path : ''))],
           action: [done ? 'Update' : 'Install', (btn) => this.installGithub(p, btn)], installed: done,
         }));
       }
       const extra = !this.catalog && !this.catalogError ? h('span.pd-muted', 'Loading the catalog…') : this.catalogError ? h('span.pd-muted', 'Catalog offline · ', h('button.cx-link.inline', { on: { click: () => this.loadCatalog(true) } }, 'retry')) : null;
       out.push(this.section('Popular workflows', rows.length ? rows : [h('div.pd-muted.pd-pad', this.catalog ? 'Nothing matches.' : '')], rows.length > 10, extra));
+      const starters = STARTERS.filter((st) => this.matches(st.name, st.desc, st.repo)).map((st) => this.row({
+        img: avatar(st.repo), name: st.name, verified: true, desc: st.desc,
+        meta: ['Starter', h('span.pd-repo', st.repo)],
+        action: ['Clone & open', (btn) => this.openStarter(st, btn)],
+      }));
+      if (starters.length) out.push(this.section('Starter kits from Anthropic', starters, false, h('span.pd-muted', 'cloned into your Projects folder')));
     }
 
     if (!out.length) out.push(h('div.pd-empty', 'Nothing matches your search.'));
     out.push(h('div.pd-note', 'Connectors marked with a URL sign you in through your browser the first time pi uses them. Plugins can run code: only install ones you trust. Hooks and agents in Claude plugins only work inside Claude.'));
     this.list.replaceChildren(...out);
+  }
+
+  async openStarter(st, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = 'Cloning…'; }
+    try {
+      const dir = await invoke('clone_starter', { repo: st.repo });
+      await this.close();
+      await this.app.restart({ cwd: dir });
+      toast(st.claude ? `Opened ${st.name}. It's built for Claude Code: open Terminal mode → Claude Code, then run ${st.claude}.` : `Opened ${st.name} in ${dir}.`, 'success', { timeout: 9000, actions: st.claude ? [{ label: 'Terminal mode', run: () => this.app.launcher.show() }] : [] });
+    } catch (e) {
+      toast(String(e), 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Clone & open'; }
+    }
   }
 
   kindOf(skills, commands, mcp) {

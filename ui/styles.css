@@ -1360,3 +1360,47 @@ html[data-private] .cx-logo { background: linear-gradient(180deg, rgba(255, 255,
 .lv-status { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--lv-line); color: #c8cdda; font-size: 10.5px; }
 @media (max-width: 1250px) { #transcript-wrap.live-on #transcript { margin-right: 0; } .live-view { box-shadow: 0 10px 40px rgba(0,0,0,.5); } }
 #transcript-wrap.live-on .progress-panel { right: 484px; }
+
+/* ---- parallel agents in the Live view ---- */
+.live-view { --lv-y: #ffd23f; }
+.live-view .y, .lv-box-title.y { color: var(--lv-y); }
+.lv-bar.y i, .lv-bar .y { background: var(--lv-y); }
+.lv-lanes.agents .lane.running { border-color: color-mix(in srgb, var(--lv-y) 55%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--lv-y) 18%, transparent); }
+.lv-lanes.agents .lane.failed { border-color: #6b2a2e; opacity: .8; }
+.lv-stop { margin-left: 8px; font: inherit; font-size: 11px; color: #f06a6a; background: transparent; border: 1px solid #6b2a2e; border-radius: 6px; padding: 1px 8px; cursor: pointer; }
+
+/* ---- rewind ---- */
+.msg-user { position: relative; }
+.rw-btn { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; align-self: flex-end; font-size: 11.5px; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 3px 8px; cursor: pointer; opacity: 0; transition: opacity .15s, background .15s; }
+.rw-btn svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.msg-user:hover .rw-btn, .rw-btn:focus-visible { opacity: 1; }
+.rw-btn:hover { color: var(--text); background: var(--bg-2, rgba(255,255,255,.05)); border-color: var(--border); }
+.rw-list { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow: auto; }
+.rw-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.rw-main { flex: 1; min-width: 0; }
+.rw-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.rw-time { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.rw-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+
+/* ---- brain stats and usage ---- */
+.in-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.in-card { border: 1px solid var(--border); border-radius: 14px; padding: 16px; background: var(--bg-2, rgba(255,255,255,.03)); }
+.in-card.good { border-color: #2f6b45; background: color-mix(in srgb, #4ade80 7%, transparent); }
+.in-big { font-size: 28px; font-weight: 750; letter-spacing: -0.02em; }
+.in-card.good .in-big { color: #4ade80; }
+.in-small { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; line-height: 1.35; }
+.in-table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13.5px; }
+.in-table th { text-align: left; font-weight: 600; color: var(--text-muted); font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.in-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.in-free { margin-left: 8px; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, #4ade80 14%, transparent); color: #6ee7a1; vertical-align: 1px; }
+.in-bar { display: inline-block; width: 70px; height: 6px; border-radius: 6px; background: var(--border); overflow: hidden; vertical-align: middle; }
+.in-bar i { display: block; height: 100%; background: #4ade80; }
+.us-sec { margin-bottom: 18px; }
+.us-title { font-size: 12px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; }
+.us-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 7px 0; font-size: 13.5px; }
+.us-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.us-meter { height: 8px; border-radius: 8px; background: var(--border); overflow: hidden; }
+.us-meter i { display: block; height: 100%; background: linear-gradient(90deg, #7aa7ff, #c59cff); }
+.us-meter.bad i { background: #f06a6a; } .us-meter.ok i { background: #4ade80; }
+.us-num { font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 12.5px; }
+.a-note { font-size: 11.5px; color: var(--text-muted); }

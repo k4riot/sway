@@ -20,7 +20,8 @@ Judge the rest by what the task needs:
 - images attached: only models marked vision
 - prefer "subscription" and "free" models over "paid" when they are similarly capable
 - the model "in use" already has this conversation loaded: keep it for follow-ups unless another is clearly better
-Reply with JSON only: {"order":[numbers, best first, up to 4],"why":"one short reason"}`;
+- a model's track record (if given) is real history from this user: prefer models that succeed at this kind of task
+Reply with JSON only: {"order":[numbers, best first, up to 4],"kind":"one of: question, code, debug, refactor, ui, docs, test, research","why":"one short reason"}`;
 
 const REVIEW_SYSTEM = `You check work done by an AI coding agent for a user. Be fair and lenient:
 only fail work that clearly falls short: it did not do what was asked, stopped early or was cut off,
@@ -72,6 +73,7 @@ export async function brainPick(brain, candidates, ctx) {
   const user = [
     `Task: ${task || '(continue the current work)'}`,
     ctx.images?.length ? `Images attached: ${ctx.images.length}` : '',
+    ctx.track?.length ? `Track record (this user's history):\n${ctx.track.join('\n')}` : '',
     ctx.contextTokens ? `Conversation so far: about ${Math.round(ctx.contextTokens / 1000)}k tokens (a model needs a bigger context than this)` : '',
     '',
     'Models:',
@@ -94,7 +96,8 @@ export async function brainPick(brain, candidates, ctx) {
   const fits = (m) => (!ctx.images?.length || (m.input || []).includes('image')) && (!ctx.contextTokens || !m.contextWindow || m.contextWindow > ctx.contextTokens * 1.15);
   const good = picked.filter(fits);
   const order = good.length ? good : picked;
-  return { order, why: String(j?.why || '').replace(/\s+/g, ' ').trim().slice(0, 120) };
+  const kinds = ['question', 'code', 'debug', 'refactor', 'ui', 'docs', 'test', 'research'];
+  return { order, kind: kinds.includes(j?.kind) ? j.kind : 'code', why: String(j?.why || '').replace(/\s+/g, ' ').trim().slice(0, 120) };
 }
 
 /** Is the work good enough? Returns { ok, why } (ok: true when the brain can't tell). */
@@ -115,4 +118,16 @@ export async function brainReview(brain, { task, answer, toolErrors, edits, mode
   const j = parseJson(text);
   if (!j || j.ok !== false) return { ok: true };
   return { ok: false, why: String(j.why || 'the result fell short').replace(/\s+/g, ' ').trim().slice(0, 160) };
+}
+
+const ANSWER_SYSTEM = `You are Sway's local assistant, a small model running on the user's PC inside a coding app.
+Answer the user's message directly, briefly and warmly, in plain text or light Markdown.
+You have no tools and can't see or change files. If the request needs code changes, files or research, say in one sentence that a bigger model will take it.`;
+
+/** A direct reply from the brain for super simple messages (no pi, no tools: about a second). */
+export async function brainAnswer(brain, message, history = []) {
+  const ctx = history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.text).replace(/\s+/g, ' ').slice(0, 400)}`).join('\n');
+  const user = `${ctx ? `Recent conversation:\n${ctx}\n\n` : ''}User: ${String(message).slice(0, 2000)}`;
+  const text = await invoke('brain_chat', { model: ollamaName(brain), system: ANSWER_SYSTEM, user, maxTokens: 600, port: portOf(brain), json: false });
+  return String(text || '').trim();
 }

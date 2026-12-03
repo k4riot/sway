@@ -61,6 +61,10 @@ pub struct Settings {
     pub advisor: serde_json::Value,
     /// Local "brain" that picks a model for each task and checks the work ({ on, model, review, redos }).
     pub local_brain: serde_json::Value,
+    /// Parallel agents ({ agents, review }).
+    pub swarm: serde_json::Value,
+    /// Snapshot before every message (rewind). Missing means on.
+    pub rewind: serde_json::Value,
 }
 
 impl Default for Settings {
@@ -97,6 +101,8 @@ impl Default for Settings {
             local_fallback: serde_json::Value::Null,
             advisor: serde_json::Value::Null,
             local_brain: serde_json::Value::Null,
+            swarm: serde_json::Value::Null,
+            rewind: serde_json::Value::Null,
         }
     }
 }

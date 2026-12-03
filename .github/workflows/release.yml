@@ -81,3 +81,50 @@ jobs:
             - Pi Brain: self-improving memory in an Obsidian vault
 
             💖 Sway is free. If it helps you, you can support it on [Patreon](https://patreon.com/k4riot) (totally optional).
+
+  # macOS and Linux builds (beta: Sway's local-model setup and voice typing are Windows-first).
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: --target universal-apple-darwin --bundles app,dmg
+          - os: ubuntu-22.04
+            args: --bundles deb,appimage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Linux build dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Vendor xterm.js (in-app terminal)
+        run: |
+          tmp="$RUNNER_TEMP/xterm"
+          npm install --prefix "$tmp" --no-audit --no-fund --loglevel=error @xterm/xterm@5 @xterm/addon-fit@0.10
+          mkdir -p ui/vendor/xterm
+          cp "$tmp/node_modules/@xterm/xterm/lib/xterm.js" "$tmp/node_modules/@xterm/xterm/css/xterm.css" "$tmp/node_modules/@xterm/addon-fit/lib/addon-fit.js" ui/vendor/xterm/
+      - name: Install the Tauri CLI
+        run: npm install -g @tauri-apps/cli@^2
+      - name: Build and attach to the release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tauriScript: tauri
+          tagName: ${{ github.event.release.tag_name || github.ref_name }}
+          releaseName: "Sway ${{ github.event.release.tag_name || github.ref_name }}"
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}

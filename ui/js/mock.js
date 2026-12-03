@@ -294,9 +294,44 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'gateway_connect': case 'gateway_refresh': await new Promise((r) => setTimeout(r, 600)); return { models: 214 };
         case 'hardware_info': await new Promise((r) => setTimeout(r, 300)); return { gpu: 'NVIDIA GeForce RTX 4070', vramGb: 12, ramGb: 32, ollama: false };
         case 'local_model_setup': return null;
+        // rewind
+        case 'checkpoint_create': { const id = Math.random().toString(16).slice(2).padEnd(12, '0') + 'abcdef1234567890abcdef12'.slice(0, 28); (window.__cps ||= []).unshift({ id, label: args.label, timeMs: Date.now(), files: 42 }); return window.__cps[0]; }
+        case 'checkpoint_list': return window.__cps || [];
+        case 'checkpoint_diff': return ['M src/renderer/resize.rs', 'M src/residency.rs', 'A src/renderer/fence.rs'];
+        case 'checkpoint_restore': window.__restored = args.id; return 3;
+        case 'clone_starter': await new Promise((r) => setTimeout(r, 400)); return 'C:\\Users\\dev\\Projects\\' + args.repo.split('/')[1];
+        case 'update_check': return { tag: 'v0.3.0', current: '0.2.0', url: 'https://github.com/k4riot/sway/releases', notes: '' };
+        case 'voice_type': window.__voice = (window.__voice || 0) + 1; return null;
+        // parallel agents
+        case 'repo_info': return { isRepo: true, root: cwd, branch: 'main', dirty: 2 };
+        case 'repo_init': return null;
+        case 'swarm_base': return 'abc1234def5678';
+        case 'swarm_worktree_add': return `C:\\Users\\dev\\AppData\\Roaming\\sway\\swarm\\runtime\\${args.id}`;
+        case 'swarm_worktree_remove': case 'swarm_stop': return null;
+        case 'swarm_start': (window.__workers ||= {})[args.id] = true; return null;
+        case 'swarm_merge': return { id: args.id, files: [`src/${args.id}/mod.rs`, `src/${args.id}/tests.rs`], conflicts: args.id.endsWith('3') ? ['src/lib.rs'] : [], error: null };
+        case 'swarm_send': {
+          const cmd = JSON.parse(args.line); const wid = args.id;
+          const wout = (rec, ms) => setTimeout(() => emit('swarm-line', { id: wid, line: JSON.stringify(rec) }), ms);
+          wout({ type: 'response', id: cmd.id, command: cmd.type, success: true, data: cmd.type === 'set_model' ? {} : null }, 20);
+          if (cmd.type === 'prompt') {
+            const plan = /planning work/.test(cmd.message);
+            const tools = plan ? 3 : 4 + (wid.charCodeAt(wid.length - 1) % 5);
+            const step = plan ? 300 : 500 + (wid.charCodeAt(wid.length - 1) % 3) * 300;
+            const names = ['read', 'grep', 'edit', 'bash', 'edit', 'read', 'edit', 'bash', 'edit'];
+            for (let i = 0; i < tools; i++) wout({ type: 'tool_execution_start', toolCallId: wid + i, toolName: names[i], args: names[i] === 'bash' ? { command: 'cargo test' } : { path: `src/part${i}.rs` } }, step * (i + 1));
+            const text = plan ? JSON.stringify({ parts: [{ title: 'Renderer resize fix', task: 'Fix the fence stall on resize', files: ['src/renderer/resize.rs'] }, { title: 'Residency budget', task: 'Lower texture residency on small GPUs', files: ['src/residency.rs'] }, { title: 'Tests', task: 'Add regression tests', files: ['tests/resize.rs'] }] }) : 'Changed the files for my part and ran the tests: all passing.';
+            const fail = !plan && wid === 'w2' && !window.__failedOnce;
+            if (fail) window.__failedOnce = true;
+            wout({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: fail ? '' : text }], stopReason: fail ? 'error' : 'stop', errorMessage: fail ? '429 rate_limit_error: You have hit your usage limit. Try again in 3 hours.' : undefined, usage: { input: 9000, output: 1200 } } }, step * (tools + 1));
+            wout({ type: 'agent_settled', aborted: false }, step * (tools + 1) + 50);
+          }
+          return null;
+        }
         case 'local_model_tune': await new Promise((r) => setTimeout(r, 200)); return null;
         case 'brain_chat': {
           await new Promise((r) => setTimeout(r, 600));
+          if (args.json === false) return "Hey! 👋 I'm Sway's local brain, running right on your PC. What are we building today?";
           window.__brainCalls = (window.__brainCalls || 0) + 1;
           if (/router/.test(args.system)) {
             const lines = args.user.split('\n').filter((l) => /^[1-9]\d*\. /.test(l));

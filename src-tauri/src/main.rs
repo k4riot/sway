@@ -457,6 +457,12 @@ async fn graphify_hook(cwd: String, on: bool) -> Result<(), String> {
 }
 
 /// Anthropic's official Claude plugin marketplace, read live from GitHub (cached).
+/// Clones one of Anthropic's starter repos into ~/Projects and returns its folder.
+#[tauri::command]
+async fn clone_starter(repo: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || plugins::clone_starter(&repo)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn plugin_catalog(force: Option<bool>) -> Result<Value, String> {
     plugins::marketplace(force.unwrap_or(false))
@@ -1081,6 +1087,7 @@ fn main() {
             swarm_send,
             swarm_stop,
             update_check,
+            clone_starter,
             voice_type,
         ])
         .build(tauri::generate_context!())

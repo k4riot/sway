@@ -365,7 +365,8 @@ mod tests {
         let r2 = worktree_merge(&dir, "w2", &base).unwrap();
         assert_eq!(r1.files, vec!["a.txt"]);
         assert!(r1.conflicts.is_empty() && r2.conflicts.is_empty());
-        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "a changed\n");
+        // (git may convert line endings to CRLF on Windows)
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap().trim_end(), "a changed");
         assert!(dir.join("c.txt").exists());
         worktree_remove(&dir, "w1").unwrap();
         worktree_remove(&dir, "w2").unwrap();

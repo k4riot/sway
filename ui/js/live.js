@@ -168,6 +168,15 @@ export class LiveView {
         h('div.lv-state', state === 'running' ? '◌ running' : state === 'done' ? (s.errors ? `✕ ${s.errors} error${s.errors === 1 ? '' : 's'}` : '✓ done') : '· idle'));
     }));
 
+    // Parallel agents replace the tool lanes while they run.
+    const sw = app.swarm?.view?.();
+    const swarmOn = sw && sw.agents.length && ['planning', 'working', 'merging', 'done'].includes(sw.phase) && (sw.active || sw.phase === 'done');
+    const agentLanes = swarmOn ? h('div.lv-lanes.agents', sw.agents.map((a) => box('.lane.' + (a.status === 'working' || a.status === 'planning' || a.status === 'starting' ? 'running' : a.status === 'failed' ? 'failed' : 'done'),
+      h('div.lv-box-title.y', a.title.length > 22 ? a.title.slice(0, 21) + '…' : a.title),
+      h('div.lv-dim', a.model),
+      h('div.lv-lane-bar', bar(Math.min(1, a.tools / 30), '.y'), h('span', `${a.tools}`)),
+      h('div.lv-dim.lv-ell', a.error ? a.error.slice(0, 40) : a.last || (a.status === 'planning' ? 'reading the project' : '…')),
+      h('div.lv-state', a.status === 'merged' ? `✓ merged · ${a.files} file${a.files === 1 ? '' : 's'}` : a.status === 'done' ? '✓ done' : a.status === 'failed' ? '✕ failed' : `◌ ${a.status} · ${a.secs}s`)))) : null;
     const back = box('.lead.back' + (phase === 'advisor' ? '' : ''), h('div.lv-box-title', `back to ${short(lead)} · lead`), h('div', phase === 'advisor' ? `${short(adv)} reviewing the diff` : 'review + verify'));
 
     const logEl = h('div.lv-log', h('div.lv-log-title', 'session log'),
@@ -185,8 +194,9 @@ export class LiveView {
       h('div.lv-legend', h('span.o', '■ lead'), h('span.b', '■ tools'), h('span.g', brain ? '■ brain' : '■ router'), h('span.p', '■ advisor')),
       h('div.lv-grid', advisorCol,
         h('div.lv-flow', leadBox, h('div.lv-wire' + (this.lead.busy ? '.on' : '')), forkBox,
-          h('div.lv-mid', 'delegate to tools · ', h('span.b', `${this.lead.turnTools} this turn`)), h('div.lv-wire' + (activeLanes ? '.on' : '')),
-          lanes, h('div.lv-wire' + (phase === 'advisor' ? '.on.p' : '')), back)),
+          swarmOn ? h('div.lv-mid', 'parallel agents · ', h('span.y', `${sw.agents.length} ${sw.phase}`), ' ', sw.active ? h('button.lv-stop', { on: { click: () => app.swarm.stop() } }, 'stop') : null) : h('div.lv-mid', 'delegate to tools · ', h('span.b', `${this.lead.turnTools} this turn`)),
+          h('div.lv-wire' + (activeLanes || (swarmOn && sw.active) ? '.on' : '')),
+          swarmOn ? agentLanes : lanes, h('div.lv-wire' + (phase === 'advisor' ? '.on.p' : '')), back)),
       logEl, status);
   }
 }

@@ -16,7 +16,10 @@ import { openRouting, routingSummary } from './routing.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
-import { brainPick, brainReview, BRAIN_DEFAULT } from './localbrain.js';
+import { brainPick, brainReview, brainAnswer, BRAIN_DEFAULT } from './localbrain.js';
+import { Swarm } from './swarm.js';
+import { Rewind } from './rewind.js';
+import { Insights } from './insights.js';
 import { PluginsView } from './plugins.js';
 import { GraphView } from './graphify.js';
 import { LiveView } from './live.js';
@@ -67,6 +70,9 @@ class App {
     this.live = new LiveView(this);
     this.advisor = { phase: null, reason: '', calls: 0, signoffs: 0, lastAdvice: '', leadKey: '', run: { edits: 0, errs: new Map(), repeat: null, reviewed: false } };
     this.lb = { picks: 0, reviews: 0, redos: 0, last: '', busy: '' };
+    this.insights = new Insights(this);
+    this.rewind = new Rewind(this);
+    this.swarm = new Swarm(this);
     this.launcher = new TerminalLauncher(this);
     this.connect = new ConnectView(this);
     this.pluginsView = new PluginsView(this);
@@ -92,7 +98,27 @@ class App {
     else if (switched) toast(this.isPrivate ? 'Private mode' : 'Back in normal mode', 'info', { timeout: 1800 });
     this.composer.focus();
     tuneLocal(this).catch(() => {});
+    setTimeout(() => this.checkUpdate(false), 8000);
   }
+
+  /** Tells you when a newer Sway is published on GitHub. */
+  async checkUpdate(manual = true) {
+    const info = await invoke('update_check').catch(() => null);
+    if (!info) { if (manual) toast('Couldn\'t check for updates right now.', 'warning'); return; }
+    const v = (x) => String(x).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    const [a, b] = [v(info.tag), v(info.current)];
+    const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+    if (newer) toast(`Sway ${info.tag} is out (you have ${info.current}).`, 'info', { timeout: 15000, actions: [{ label: 'Download', run: () => invoke('open_url', { url: info.url }).catch(() => {}) }] });
+    else if (manual) toast(`You're on the latest Sway (${info.current}).`, 'success');
+  }
+
+  /** Talk instead of typing: Windows voice typing into the message box. */
+  async voice() {
+    this.composer.focus();
+    try { await invoke('voice_type'); } catch (e) { toast(String(e), 'info'); }
+  }
+
+  recordOutcome(model, o) { this.insights.record(model, o); }
 
   /** In private mode, start on one of the chosen models. */
   async #enforcePrivateModel() {
@@ -558,10 +584,29 @@ class App {
     this.setStatus('Brain is picking a model…', 'busy');
     this.live.onBrain('reading the task, picking a model');
     // Nothing else can take the work (all out, or none connected): the brain does it itself.
-    const res = cands.length ? await brainPick(brain, cands, { ...ctx, current: keyOf(this.state.model), allowSelf: true }) : { order: [brain], why: 'no other model is available, so the brain does it itself' };
+    const res = cands.length ? await brainPick(brain, cands, { ...ctx, current: keyOf(this.state.model), allowSelf: true, track: this.insights.summaryFor(cands) }) : { order: [brain], why: 'no other model is available, so the brain does it itself' };
     this.lb.busy = '';
     const order = res?.order?.length ? res.order : rankBest(cands, ctx).slice(0, 1);
-    const self = keyOf(order[0]) === keyOf(brain);
+    let self = keyOf(order[0]) === keyOf(brain);
+    // Super simple: the brain answers right here, in about a second (no pi, no tools).
+    if (self && cands.length && !images?.length) {
+      this.lb.busy = 'answering'; this.live.onBrain('answering this one itself');
+      const history = [...this.transcript.el.querySelectorAll('.msg-user .bubble, .msg-assistant .a-body')].slice(-6).map((el) => ({ role: el.classList.contains('bubble') ? 'user' : 'assistant', text: el.textContent }));
+      const t0 = Date.now();
+      const text = await brainAnswer(brain, message, history).catch(() => '');
+      this.lb.busy = '';
+      if (text) {
+        this.lb.picks++;
+        this.transcript.addUser({ role: 'user', content: message });
+        const el = this.transcript.addMessage({ role: 'assistant', content: [{ type: 'text', text }], model: `${(brain.name || 'Local brain').replace(/\s*\(local, unlimited\)/, '')} · local` });
+        el?.querySelector?.('.a-foot')?.append(h('span.a-note', 'answered on your PC · not added to the agent\'s context'));
+        this.insights.record(brain, { ok: true, ms: Date.now() - t0, kind: 'question' });
+        this.setStatus('Ready', 'idle');
+        return 'answered';
+      }
+      order.shift(); self = false;
+      if (!order.length) order.push(...rankBest(cands, ctx).slice(0, 1));
+    }
     const why = res ? res.why || (self ? 'simple enough to answer here' : 'best fit for the task') : 'brain unavailable · best suited by size and price';
     const rest = rankBest(cands.filter((m) => !order.includes(m)), ctx);
     // The brain itself (and the unlimited local model) are always the last stop.
@@ -570,7 +615,7 @@ class App {
     for (const m of [...order, ...rest, ...tail]) if (!chain.some((c) => keyOf(c) === keyOf(m))) chain.push(m);
     const pick = chain[0];
     const route = { id: '__brain', brain: true, name: 'Local brain', strategy: 'priority', main: keyOf(pick), models: chain.map(keyOf) };
-    this.routeRun = { route, tried: new Set([keyOf(pick)]), triedAccounts: new Set(), accountSwitches: 0, attempts: 0, ctx, redos: 0, brain: true };
+    this.routeRun = { route, tried: new Set([keyOf(pick)]), triedAccounts: new Set(), accountSwitches: 0, attempts: 0, ctx, redos: 0, brain: true, kind: res?.kind || 'code', startedAt: Date.now() };
     this.lb.picks++;
     this.lb.last = `${pick.name || pick.id}${why ? ' · ' + why : ''}`;
     if (keyOf(pick) !== keyOf(this.state.model)) {
@@ -591,8 +636,10 @@ class App {
     const run = this.routeRun;
     const cfg = this.brainCfg();
     const brain = this.brainModel();
-    if (!run?.brain || !brain || !cfg.review || this.advisor.phase || (run.redos || 0) >= cfg.redos) return;
-    if (keyOf(this.state.model) === keyOf(brain)) return; // the brain did the work itself (everything else was out)
+    const tokens = (this.lastAssistant?.usage?.input || 0) + (this.lastAssistant?.usage?.output || 0);
+    const rec = (ok) => run?.brain && this.insights.record(this.state.model, { ok, kind: run.kind, tokens, ms: Date.now() - (run.startedAt || Date.now()) });
+    if (!run?.brain || !brain || !cfg.review || this.advisor.phase || (run.redos || 0) >= cfg.redos) { if (run?.brain && !this.advisor.phase) rec(true); return; }
+    if (keyOf(this.state.model) === keyOf(brain)) { rec(true); return; } // the brain did the work itself (everything else was out)
     const answer = (this.lastAssistant?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
     const ar = this.advisor.run;
     const toolErrors = [...ar.errs.values()].reduce((a, b) => a + b, 0);
@@ -601,6 +648,7 @@ class App {
     const verdict = await brainReview(brain, { task: run.ctx?.message, answer, toolErrors, edits: ar.edits, modelName: this.state.model?.name || keyOf(this.state.model) });
     this.lb.busy = '';
     this.lb.reviews++;
+    rec(verdict.ok);
     if (verdict.ok || this.state.isStreaming || this.routeRun !== run) { this.live.onBrain('work looks good'); return; }
     const all = this.modelsCache?.all || [];
     const byKey = new Map(all.map((m) => [keyOf(m), m]));
@@ -670,7 +718,7 @@ class App {
         }
       }
     }
-    if (brainOn && (await this.#brainRoute(message, images, ctx))) return;
+    if (brainOn) { const r = await this.#brainRoute(message, images, ctx); if (r === 'answered') return 'answered'; if (r) return; }
     if (!route) return;
     let pick;
     if (route.implicit) {
@@ -732,6 +780,7 @@ class App {
     const models = await this.getModels(false, { all: true }).catch(() => []);
     const failed = keyOf(this.state.model);
     const failedName = this.state.model?.name || failed;
+    if (run.brain && kind !== 'refusal') this.insights.record(this.state.model, { ok: false, kind: run.kind, ms: Date.now() - (run.startedAt || Date.now()) });
     // Account failover: the same model on another account of the same provider, before any model switch.
     const provider = this.state.model?.provider;
     const accountTrouble = kind === 'limit' || /\b(401|402|403)\b|unauthori[sz]ed|invalid (api )?key|spend cap|insufficient|credit|balance/i.test(String(detail));
@@ -887,6 +936,7 @@ class App {
         if (ev.message?.role === 'assistant') {
           t.endAssistant(ev.message);
           this.lastAssistant = ev.message;
+          this.insights.usage(ev.message, this.state.model);
           if (ev.message.stopReason === 'error') this.routeErr = ev.message.errorMessage || 'provider error';
           else if (ev.message.stopReason !== 'aborted') this.routeErr = null;
           // Cut off after a few hundred tokens: the context window is full (often a small local model).
@@ -1053,7 +1103,10 @@ class App {
       this.lengthCompacted = false;
       this.loop = { sig: '', n: 0 };
     }
-    if (!this.state.isStreaming && (await this.#routeFor(message, images)) === false && !String(message).startsWith('/')) return;
+    if (!this.state.isStreaming && !String(message).startsWith('/')) await this.rewind.before(message);
+    const routed = this.state.isStreaming ? undefined : await this.#routeFor(message, images);
+    if (routed === 'answered') return;
+    if (routed === false && !String(message).startsWith('/')) return;
     const cmd = { type: 'prompt', message };
     if (images?.length) cmd.images = images;
     if (this.state.isStreaming) cmd.streamingBehavior = mode === 'followUp' ? 'followUp' : 'steer';

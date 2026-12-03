@@ -545,6 +545,13 @@ pub fn mcp_remove(name: &str) -> Result<(), String> {
 // ---------------------------------------------------------------------------------- GitHub & catalog
 
 const MARKETPLACE_REPO: &str = "anthropics/claude-plugins-official";
+/// Anthropic's plugin marketplaces: the official directory, knowledge-work specialists
+/// (sales, legal, finance…) and the Agent Skills behind Claude's documents, PDFs and slides.
+const MARKETPLACES: &[(&str, &str)] = &[
+    (MARKETPLACE_REPO, "Claude official"),
+    ("anthropics/knowledge-work-plugins", "Knowledge work"),
+    ("anthropics/skills", "Agent Skills"),
+];
 
 fn valid_repo(repo: &str) -> bool {
     let mut parts = repo.split('/');
@@ -593,7 +600,25 @@ pub(crate) fn run_powershell_capture(script: &str) -> Option<String> {
 
 /// Anthropic's official Claude plugin marketplace (cached for 12 hours).
 pub fn marketplace(force: bool) -> Result<Value, String> {
-    let file = cache_dir().join("claude-plugins-official.json");
+    let mut all = Vec::new();
+    let mut first_err = None;
+    for (repo, label) in MARKETPLACES {
+        match marketplace_of(repo, label, force) {
+            Ok(Value::Array(list)) => all.extend(list),
+            Ok(_) => {}
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    if all.is_empty() {
+        return Err(first_err.unwrap_or_else(|| "The plugin catalog is empty".into()));
+    }
+    Ok(Value::Array(all))
+}
+
+fn marketplace_of(market: &str, label: &str, force: bool) -> Result<Value, String> {
+    let file = cache_dir().join(format!("{}.json", market.replace('/', "__")));
     let fresh = fs::metadata(&file)
         .and_then(|m| m.modified())
         .ok()
@@ -601,7 +626,7 @@ pub fn marketplace(force: bool) -> Result<Value, String> {
         .map(|age| age.as_secs() < 12 * 3600)
         .unwrap_or(false);
     if force || !fresh {
-        let url = format!("https://raw.githubusercontent.com/{MARKETPLACE_REPO}/HEAD/.claude-plugin/marketplace.json");
+        let url = format!("https://raw.githubusercontent.com/{market}/HEAD/.claude-plugin/marketplace.json");
         let tmp = file.with_extension("json.download");
         if download(&url, &tmp).is_ok() && read_json(&tmp).is_some() {
             let _ = fs::rename(&tmp, &file);
@@ -619,7 +644,7 @@ pub fn marketplace(force: bool) -> Result<Value, String> {
                     let name = p.get("name")?.as_str()?.to_string();
                     // source: "./plugins/x" inside the marketplace repo, or { source: "github", repo, path? } / { url }.
                     let (repo, sub) = match p.get("source") {
-                        Some(Value::String(s)) => (MARKETPLACE_REPO.to_string(), s.trim_start_matches("./").trim_end_matches('/').to_string()),
+                        Some(Value::String(s)) => (market.to_string(), s.trim_start_matches("./").trim_start_matches('.').trim_end_matches('/').to_string()),
                         Some(Value::Object(o)) => {
                             let repo = o.get("repo").and_then(Value::as_str).map(str::to_owned).or_else(|| {
                                 o.get("url").and_then(Value::as_str).and_then(|u| u.strip_prefix("https://github.com/")).map(|r| r.trim_end_matches(".git").trim_end_matches('/').to_string())
@@ -640,6 +665,7 @@ pub fn marketplace(force: bool) -> Result<Value, String> {
                         "homepage": p.get("homepage").and_then(Value::as_str).unwrap_or(""),
                         "repo": repo,
                         "path": sub,
+                        "marketplace": label,
                     }))
                 })
                 .collect()
@@ -721,4 +747,34 @@ mod tests {
         assert!(valid_subpath("plugins/frontend-design"));
         assert!(!valid_subpath("../etc"));
     }
+}
+
+/// Anthropic's starter repos that are a head start rather than a plugin.
+const STARTERS: &[&str] = &[
+    "anthropics/launch-your-agent",
+    "anthropics/claude-code-playground",
+    "anthropics/claude-quickstarts",
+    "anthropics/prompt-eng-interactive-tutorial",
+];
+
+/// Clones a starter repo into ~/Projects/<name> (or reuses it) and returns the folder.
+pub fn clone_starter(repo: &str) -> Result<String, String> {
+    if !STARTERS.contains(&repo) {
+        return Err("Unknown starter".into());
+    }
+    let name = repo.rsplit('/').next().unwrap_or("starter");
+    let root = platform::home_dir().join("Projects");
+    let dest = root.join(name);
+    if dest.join(".git").is_dir() {
+        // Already cloned: bring it up to date, quietly.
+        let _ = crate::gitops::git(&["pull", "--ff-only", "-q"], Some(&dest), &[]);
+        return Ok(dest.to_string_lossy().into_owned());
+    }
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let url = format!("https://github.com/{repo}.git");
+    let o = crate::gitops::git(&["clone", "--depth", "1", "-q", &url, &dest.to_string_lossy()], Some(&root), &[])?;
+    if !o.ok {
+        return Err(format!("Couldn't clone {repo}: {}", o.stderr.lines().last().unwrap_or("git error")));
+    }
+    Ok(dest.to_string_lossy().into_owned())
 }
