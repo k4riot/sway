@@ -121,6 +121,10 @@ export async function brainReview(brain, { task, answer, toolErrors, edits, mode
   if (/\b(sandbox|container(?:ised|ized)?|linux (?:vm|box|environment)|stand-?in (?:check|verification|build)|cross-?compil|x86_64-w64-mingw32|can(?:no|')t run windows|need(?:s)? (?:a )?real windows)\b/i.test(a)) {
     return { ok: false, why: "You worked as if you were in a sandbox. You are on the user's own PC: on Windows your bash tool is Git Bash running natively, and it can run powershell.exe, MSBuild and the real toolchain. Build and verify for real here (e.g. powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\build.ps1), or install what's missing." };
   }
+  const installed = tools.some((t) => /\b(winget|choco|scoop|apt(-get)?|brew|npm\s+(i|install)|pnpm\s+add|pip\s+install|cargo\s+install|dotnet\s+(tool|add)|rustup)\b/i.test(t.cmd || ''));
+  if (!installed && /\b(isn'?t|is not|not) installed\b|\b(no|without|missing|lack(s|ing)?)\b[^.\n]{0,40}\b(compiler|sdk|toolchain|runtime|msvc|wdk|build tools)\b|couldn'?t find[^.\n]{0,40}\b(compiler|sdk|toolchain|msvc)\b/i.test(a)) {
+    return { ok: false, why: 'Something needed was missing and it was skipped instead of installed. Install it (winget, npm, pip, cargo or the official installer), then do the real build/check. If the install fails, show the exact error and try another way.' };
+  }
   if (toolErrors > 0 && !/\b(fixed|resolved|cause|because)\b/i.test(a)) {
     return { ok: false, why: `${toolErrors} tool error(s) happened and the answer doesn't explain or resolve them. Find out why each one failed, fix it (install anything missing), and say what it affected.` };
   }

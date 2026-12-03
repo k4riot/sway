@@ -17,6 +17,9 @@ jobs:
       - name: Check the UI scripts parse
         shell: pwsh
         run: Get-ChildItem ui/js/*.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE) { exit 1 } }
+      - name: PC control helper compiles and runs
+        shell: pwsh
+        run: node --experimental-strip-types scripts/pc-smoke.mjs
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test

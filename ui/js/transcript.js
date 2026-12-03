@@ -1,6 +1,7 @@
 // Transcript: renders stored messages and live streaming events from pi.
 
 import { h, ICONS, copyText, lightbox, toast, fmtTokens, fmtCost } from './ui.js';
+import { invoke } from './bridge.js';
 import { renderMarkdown, ToolCard, stripAnsi, mediaEl } from './render.js';
 
 const STICK_PX = 80;
@@ -93,17 +94,29 @@ export class Transcript {
 
   addUser(m) {
     const { text, images } = splitContent(m.content);
+    const { clean, files } = splitAttachments(text);
     const wrap = h('div.msg.msg-user');
+    if (files.length) {
+      wrap.append(h('div.user-files', files.map((f) => h('button.ufile', {
+        title: `${f.path}\nClick to open · right-click to show in folder`,
+        on: {
+          click: () => invoke('open_path', { path: f.path }).catch((e) => toast(String(e), 'error')),
+          contextmenu: (e) => { e.preventDefault(); invoke('reveal_path', { path: f.path }).catch(() => {}); },
+        },
+      }, h('span.ufile-ico', f.kind === 'folder' ? '📁' : f.kind === 'image' ? '🖼' : f.kind === 'video' ? '🎞' : f.kind === 'audio' ? '🎵' : '📄'),
+        h('span.ufile-name', f.path.split(/[\\/]/).pop() || f.path),
+        f.lines ? h('span.ufile-meta', `${f.lines} lines`) : null))));
+    }
     if (images.length) {
       wrap.append(h('div.user-media', images.map((im) => {
         const src = `data:${im.mimeType};base64,${im.data}`;
         return h('img', { src, on: { click: () => lightbox(src) } });
       })));
     }
-    if (text) {
-      const bubble = h('div.bubble', text);
+    if (clean) {
+      const bubble = h('div.bubble', clean);
       wrap.append(bubble);
-      if (text.length > 1400) {
+      if (clean.length > 1400) {
         bubble.classList.add('clamped');
         const more = h('button.bubble-more', { on: { click: () => { bubble.classList.toggle('clamped'); more.textContent = bubble.classList.contains('clamped') ? 'Show more' : 'Show less'; } } }, 'Show more');
         wrap.append(more);
@@ -356,4 +369,23 @@ export function splitContent(content) {
     text: arr.filter((b) => b?.type === 'text').map((b) => b.text).join('\n'),
     images: arr.filter((b) => b?.type === 'image'),
   };
+}
+
+/**
+ * Pulls Sway's attachment markers out of a user message so the bubble shows only what you typed and the
+ * files show as chips. The model still gets the full text (paths and inlined file contents).
+ */
+export function splitAttachments(text) {
+  const files = [];
+  let t = String(text || '');
+  t = t.replace(/<file path="([^"]+)">\n([\s\S]*?)\n<\/file>(\n\(file truncated\))?/g, (_, path, body) => {
+    files.push({ kind: 'text', path, lines: Math.max(0, body.split('\n').length - 2) });
+    return '';
+  });
+  t = t.replace(/\[Attached (file|folder|image|audio file|video): ([^\]\n]+?)(?: \([^)]*\))?(?: — [^\]]*)?\]/g, (_, kind, path) => {
+    files.push({ kind: kind === 'audio file' ? 'audio' : kind, path: path.trim() });
+    return '';
+  });
+  t = t.replace(/^Attached files? \(read them with your tools\):\s*$/gm, '');
+  return { clean: t.replace(/\n{3,}/g, '\n\n').trim(), files };
 }

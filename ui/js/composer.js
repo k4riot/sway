@@ -362,7 +362,7 @@ export function buildPrompt(text, attachments, app) {
         parts.push(`[Attached audio file: ${d.path}]`);
         break;
       default:
-        parts.push(d.note === 'folder' ? `[Attached folder: ${d.path}]` : `[Attached file: ${d.path}]`);
+        parts.push(d.note === 'folder' ? `[Attached folder: ${d.path}]` : `[Attached file: ${d.path} — open it with your tools (read, or the right program for its type); its contents are not included here]`);
     }
   }
   const message = parts.filter(Boolean).join('\n\n') || (images.length ? 'See the attached image(s).' : '');
