@@ -1419,7 +1419,8 @@ html[data-private] .cx-logo { background: linear-gradient(180deg, rgba(255, 255,
 .q-txt { display: flex; flex-direction: column; gap: 2px; }
 .q-txt b { font-weight: 560; font-size: 13.5px; }
 .q-desc { font-size: 12px; color: var(--text-2); line-height: 1.4; }
-.q-other { width: 100%; resize: vertical; min-height: 44px; }
+.q-other { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 13px; }
+.q-other:focus { outline: none; border-color: color-mix(in srgb, var(--c-ask, var(--accent)) 55%, var(--border)); }
 
 /* ---- browser & accounts ---- */
 .br-body { min-width: min(540px, 88vw); }
@@ -1634,3 +1635,16 @@ body.popout .brain-view .bg-bar > .icon-btn:last-child { display: none; }
   #model-chip { max-width: 120px; }
   .top-actions { gap: 2px; }
 }
+
+/* ---- questions dock above the message box ---- */
+.q-dock { margin: 0 0 10px; border: 1px solid color-mix(in srgb, var(--c-ask, var(--accent)) 45%, var(--border-strong)); border-radius: 14px; background: var(--bg-elev); box-shadow: 0 8px 30px rgba(0,0,0,.28); max-height: min(56vh, 520px); display: flex; flex-direction: column; overflow: hidden; opacity: 0; transform: translateY(8px); transition: opacity .16s ease, transform .16s ease; }
+.q-dock.in { opacity: 1; transform: none; }
+.q-dock.leaving { opacity: 0; transform: translateY(6px); }
+.q-dock-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-bottom: 1px solid var(--border); }
+.q-dock-badge { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; background: var(--c-ask, var(--accent)); color: #1a1400; flex: none; }
+.q-dock-title { font-weight: 650; font-size: 13px; }
+.q-dock-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; overflow: auto; }
+.q-dock-body .q-question { font-size: 14px; }
+.q-opts.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.q-dock-foot { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
+.q-dock-hint { color: var(--faint); font-size: 11.5px; flex: 1; }

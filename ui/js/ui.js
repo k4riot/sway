@@ -240,43 +240,90 @@ export function inputDialog({ title, placeholder = '', value = '', okLabel = 'OK
  * A question from the agent: clickable answers plus a box to type your own.
  * Resolves to the chosen/typed answer (or several with `multi`), or null if dismissed.
  */
-export function questionDialog({ title = 'Question', question, context, options = [], multi = false, allowOther = true }) {
+export function questionDialog(opts) {
+  // In the main window the question docks just above the message box (the chat stays visible);
+  // pop-out windows and anything without a message box fall back to a dialog.
+  const dock = document.getElementById('dock');
+  const composer = document.getElementById('composer');
+  if (!dock || !composer) return questionModal(opts);
+  const run = () => dockedQuestion(dock, composer, opts);
+  const p = (questionDialog.chain || Promise.resolve()).then(run, run);
+  questionDialog.chain = p.catch(() => {});
+  return p;
+}
+
+function questionParts({ question, context, options = [], multi = false, allowOther = true }, submit) {
+  const picked = new Set();
+  const other = h('textarea.q-other', { placeholder: options.length ? 'Or type your own answer…' : 'Type your answer…', rows: 2, spellcheck: 'true' });
+  const opts = options.map((o, i) => {
+    const label = typeof o === 'string' ? o : o.label;
+    const desc = typeof o === 'string' ? '' : o.description || '';
+    const b = h('button.q-opt', { on: { click: () => {
+      if (!multi) return submit(label);
+      picked.has(label) ? picked.delete(label) : picked.add(label);
+      b.classList.toggle('on', picked.has(label));
+    } } }, h('span.q-key', String(i + 1)), h('span.q-txt', h('b', label), desc ? h('span.q-desc', desc) : null));
+    return b;
+  });
+  const collect = () => {
+    const typed = other.value.trim();
+    return [...picked, ...(typed ? [typed] : [])];
+  };
+  other.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const v = collect(); if (v.length) submit(multi ? v.join('; ') : v[0]); } });
+  const pickByKey = (e) => {
+    if (e.target === other || multi) return false;
+    const n = Number(e.key);
+    if (n >= 1 && n <= opts.length) { e.preventDefault(); submit(typeof options[n - 1] === 'string' ? options[n - 1] : options[n - 1].label); return true; }
+    return false;
+  };
+  const body = [
+    h('div.q-question', question || ''),
+    context ? h('div.q-context', context) : null,
+    opts.length ? h('div.q-opts' + (opts.length > 3 ? '.grid' : ''), ...opts) : null,
+    multi && opts.length ? h('div.help', 'Pick any that apply, then send.') : null,
+    allowOther || !opts.length ? other : null,
+  ];
+  return { body, other, opts, collect, pickByKey };
+}
+
+function dockedQuestion(dock, composer, opts) {
+  const { title = 'Question', multi = false, allowOther = true, options = [] } = opts;
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      document.removeEventListener('keydown', onKey, true);
+      card.classList.add('leaving');
+      setTimeout(() => card.remove(), 160);
+      resolve(v);
+    };
+    const parts = questionParts(opts, (v) => finish(v));
+    const send = h('button.btn.sm.primary', { on: { click: () => { const v = parts.collect(); if (!v.length) { parts.other.focus(); return; } finish(multi ? v.join('; ') : v[0]); } } }, 'Send answer');
+    const card = h('section.q-dock', { role: 'dialog', 'aria-label': title },
+      h('div.q-dock-head', h('span.q-dock-badge', '?'), h('span.q-dock-title', title), h('span.spacer'),
+        h('button.btn.sm', { title: 'Skip (Esc)', on: { click: () => finish(null) } }, 'Skip')),
+      h('div.q-dock-body', ...parts.body),
+      multi || allowOther || !options.length ? h('div.q-dock-foot', h('span.q-dock-hint', options.length && !multi ? `Press 1–${options.length} to pick · Esc to skip` : 'Enter to send · Esc to skip'), send) : null);
+    const onKey = (e) => {
+      if (!card.isConnected) return;
+      if (e.key === 'Escape' && !document.querySelector('#modal-root > *')) { e.preventDefault(); e.stopPropagation(); finish(null); return; }
+      if (e.target === document.body || card.contains(e.target)) parts.pickByKey(e);
+    };
+    document.addEventListener('keydown', onKey, true);
+    dock.insertBefore(card, composer);
+    requestAnimationFrame(() => { card.classList.add('in'); (parts.opts[0] || parts.other).focus(); card.scrollIntoView({ block: 'nearest' }); });
+  });
+}
+
+function questionModal({ title = 'Question', multi = false, allowOther = true, options = [], ...rest }) {
   return new Promise((resolve) => {
     let result = null;
-    const picked = new Set();
-    const other = h('textarea.q-other', { placeholder: options.length ? 'Or type your own answer…' : 'Type your answer…', rows: 2, spellcheck: 'true' });
-    const send = h('button.btn.primary', { on: { click: () => submit() } }, 'Send answer');
-    const submit = (one) => {
-      const typed = other.value.trim();
-      const vals = one != null ? [one] : [...picked, ...(typed ? [typed] : [])];
-      if (!vals.length) { other.focus(); return; }
-      result = multi ? vals.join('; ') : vals[0];
-      m.close();
-    };
-    const opts = options.map((o, i) => {
-      const label = typeof o === 'string' ? o : o.label;
-      const desc = typeof o === 'string' ? '' : o.description || '';
-      const b = h('button.q-opt', { on: { click: () => {
-        if (!multi) return submit(label);
-        picked.has(label) ? picked.delete(label) : picked.add(label);
-        b.classList.toggle('on', picked.has(label));
-      } } }, h('span.q-key', String(i + 1)), h('span.q-txt', h('b', label), desc ? h('span.q-desc', desc) : null));
-      return b;
-    });
-    other.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
-    const body = h('div.modal-body.q-body',
-      h('div.q-question', question || ''),
-      context ? h('div.q-context', context) : null,
-      opts.length ? h('div.q-opts', ...opts) : null,
-      multi && opts.length ? h('div.help', 'Pick any that apply, then send.') : null,
-      allowOther || !opts.length ? other : null);
-    const m = modal({ title, body, footer: [h('button.btn', { on: { click: () => m.close() } }, 'Skip'), ...(multi || allowOther || !opts.length ? [send] : [])], onClose: () => resolve(result) });
-    m.box.addEventListener('keydown', (e) => {
-      if (e.target === other || multi) return;
-      const n = Number(e.key);
-      if (n >= 1 && n <= opts.length) { e.preventDefault(); submit(typeof options[n - 1] === 'string' ? options[n - 1] : options[n - 1].label); }
-    });
-    requestAnimationFrame(() => (opts[0] || other).focus());
+    const parts = questionParts({ ...rest, options, multi, allowOther }, (v) => { result = v; m.close(); });
+    const send = h('button.btn.primary', { on: { click: () => { const v = parts.collect(); if (!v.length) { parts.other.focus(); return; } result = multi ? v.join('; ') : v[0]; m.close(); } } }, 'Send answer');
+    const m = modal({ title, body: h('div.modal-body.q-body', ...parts.body), footer: [h('button.btn', { on: { click: () => m.close() } }, 'Skip'), ...(multi || allowOther || !options.length ? [send] : [])], onClose: () => resolve(result) });
+    m.box.addEventListener('keydown', (e) => parts.pickByKey(e));
+    requestAnimationFrame(() => (parts.opts[0] || parts.other).focus());
   });
 }
 

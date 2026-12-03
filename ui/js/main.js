@@ -1172,9 +1172,15 @@ class App {
     else if (kind === 'refusal') this.transcript.routeNote(`${failedName} declined → trying ${nextName}`, `the next task goes back to ${failedName}`, 'warn');
     else if (kind === 'limit') this.transcript.routeNote(`${failedName} hit a limit → switched to ${nextName}`, `back to ${failedName} ${when}${this.router.members(route, models).some((m) => keyOf(m) === keyOf(next)) ? '' : ' · your list is out, so using another connected model'}`, 'warn');
     else this.transcript.routeNote(`${failedName} failed → continuing with ${nextName}`, String(detail).slice(0, 140), 'warn');
+    // Only say "continue" if the failed model actually did something; otherwise this is a clean start, and
+    // continuation wording sends the new model hunting for work that doesn't exist.
+    const didWork = (this.runTools || []).length > 0 || String((this.lastAssistant?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('')).trim().length > 40;
+    const task = String(run.ctx?.message || '').slice(0, 4000);
     const message = kind === 'refusal'
       ? 'Another model declined this request. Please handle my original request above as fully as you appropriately can.'
-      : 'Continue with my previous request. (The previous model hit a provider error, so you are taking over; pick up exactly where it stopped.)';
+      : didWork
+        ? `Continue with my request. The previous model hit a provider error partway through, so you're taking over: check what's already been done (files, tool results above), keep what's good, and finish the rest.${task ? `\nMy request: "${task}"` : ''}`
+        : `The previous model failed before doing any work (provider error), so nothing has been done yet. Start my request from the beginning:${task ? `\n\n${task}` : ' it is the last message I sent above.'}`;
     try { await this.pi.send({ type: 'prompt', message }); } catch (e) { toast(e.message, 'error'); }
   }
 

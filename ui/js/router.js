@@ -38,9 +38,11 @@ export class Router {
     this.storageKey = storageKey;
     this.cooldown = new Map(); // key -> until (ms)
     this.rr = new Map(); // routeId -> index
+    this.strikes = new Map(); // key -> repeated long-bench count
     try {
       const saved = storageKey ? JSON.parse(localStorage.getItem(storageKey) || '{}') : {};
-      for (const [k, until] of Object.entries(saved)) if (until > Date.now()) this.cooldown.set(k, until);
+      for (const [k, until] of Object.entries(saved)) if (k !== '__strikes' && until > Date.now()) this.cooldown.set(k, until);
+      for (const [k, n] of Object.entries(saved.__strikes || {})) this.strikes.set(k, n);
     } catch { /* ignore */ }
   }
 
@@ -49,6 +51,7 @@ export class Router {
     const now = Date.now();
     const out = {};
     for (const [k, until] of this.cooldown) if (until > now) out[k] = until;
+    if (this.strikes.size) out.__strikes = Object.fromEntries(this.strikes);
     try { localStorage.setItem(this.storageKey, JSON.stringify(out)); } catch { /* ignore */ }
   }
 
@@ -60,7 +63,17 @@ export class Router {
   }
 
   /** Benches a model; `ms` defaults to the provider's retry hint or 5 minutes. */
-  markFailed(key, ms = COOLDOWN_MS) { this.cooldown.set(key, Date.now() + ms); this.save(); }
+  markFailed(key, ms = COOLDOWN_MS) {
+    // A long bench (credits/billing/daily quota) that keeps recurring means the account really has no
+    // access: double the bench on each repeat (6h → 12h → 24h → 72h max) so one dead model doesn't cost a
+    // wasted turn every few hours. A success (clearCooldown) resets the count.
+    if (ms >= 3 * 3600e3) {
+      const n = (this.strikes.get(key) || 0) + 1;
+      this.strikes.set(key, n);
+      ms = Math.min(ms * 2 ** (n - 1), 72 * 3600e3);
+    }
+    this.cooldown.set(key, Date.now() + ms); this.save();
+  }
 
   /**
    * A provider-wide quota (daily free requests, credits, billing) also benches the failed model's
@@ -86,7 +99,7 @@ export class Router {
     return until && until > Date.now() ? until - Date.now() : 0;
   }
 
-  clearCooldown(key) { if (this.cooldown.delete(key)) this.save(); }
+  clearCooldown(key) { const had = this.strikes.delete(key); if (this.cooldown.delete(key) || had) this.save(); }
 
   /** Ordered member list for a route with the main model first. */
   members(route, allModels) {

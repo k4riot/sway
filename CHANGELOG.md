@@ -6,6 +6,33 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.9.0 · 2026-12-03
+
+### Changed
+- **Questions appear just above the chat box** instead of covering the whole window. Click an answer or press
+  1–5, type your own, or press Esc to skip; several questions come one at a time. Pop-out windows still use a
+  centred card.
+- **Sway asks only when it's needed.** Models now ask only when the answer changes what you get (scope, look,
+  accounts, money, anything irreversible). Process choices (worktrees, branches, execution style, "shall I
+  continue?") get a sensible default, named in one line, and the work keeps going.
+- **Models know they control your PC.** Every model is told it drives your real mouse, keyboard and screen
+  through the computer tool, and to open, click, run and check things itself rather than telling you to.
+
+### Added
+- **Visual work must be seen.** For apps, games, pages, demos and UI, the quality check now sends work back if
+  nobody ran it and looked at it (a screenshot through the computer or browser tool). Models are told to use
+  it like you would and fix anything that looks or behaves wrong.
+- **Real tests for numeric work.** The quality check fails physics, maths, finance or parser work whose tests
+  only prove it runs, not that the results are right (invariants, edge cases, long runs).
+
+### Fixed
+- **Hand-offs after an instant failure.** If a model failed before doing anything, the next model was told to
+  "pick up where it stopped" and went hunting for work that didn't exist. It's now told to start from the
+  beginning, with your request included; when there was real progress it's told to check what's done first.
+- **Models without credits kept getting picked.** A model that fails with "credits required" or a used-up quota
+  is benched for longer each time it happens again (6h, 12h, 24h, up to 3 days), so it stops costing a turn
+  every few hours. It's lifted as soon as that model works again.
+
 ## 0.8.3 · 2026-12-03
 
 ### Fixed

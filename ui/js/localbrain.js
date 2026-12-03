@@ -111,6 +111,10 @@ FAIL the work if any of these is true:
 - it only finished a step or subtask and called the whole request done
 - it says it worked in a sandbox/container or used a stand-in check instead of really building and running on the user's PC
 - it guessed facts, APIs or versions it could have checked
+- it built something visual (app, game, page, demo, UI) and didn't run it and look at it (screenshot) before finishing
+- it tells the user to open, click, run or test something the agent could have done itself on this PC
+- for numeric/simulation work (physics, maths, finance, parsers), the tests only check that it runs, not that results are right (invariants, edge cases, long runs)
+- it stopped to ask the user about process (worktrees, branches, execution style, "shall I continue?") instead of choosing a sensible default
 If the agent stopped ON PURPOSE to get the user's approval or answers before going further (for example it presented a design, spec or plan and asked "does this look right?" or "shall I start?"), that is correct behaviour, not a failure: reply {"ok":true,"waiting":true}.
 First split the user's request into each thing they asked for, then check every one against the answer and the tool log.
 PASS only work you would hand to the user as finished. A correct short answer to a question passes.
@@ -129,6 +133,13 @@ export async function brainReview(brain, { task, answer, toolErrors, edits, mode
   }
   if (toolErrors > 0 && !/\b(fixed|resolved|cause|because)\b/i.test(a)) {
     return { ok: false, why: `${toolErrors} tool error(s) happened and the answer doesn't explain or resolve them. Find out why each one failed, fix it (install anything missing), and say what it affected.` };
+  }
+  // Visual work has to be looked at, not just compiled: a demo, game, page or UI nobody saw is unverified.
+  const req = String(task || '');
+  const visual = /\b(ui|ux|gui|app|window|demo|game|page|site|website|landing|dashboard|chart|graph|canvas|render|visual|animation|layout|design|css|style|screen|menu|button|editor|engine)\b/i.test(req) && !/\b(cli|api only|backend only|library only|headless)\b/i.test(req);
+  const looked = tools.some((t) => /^(computer|browser)$/.test(t.name) || /playwright|puppeteer|screenshot|chrome.*--headless/i.test(t.cmd || ''));
+  if (strict && visual && edits > 0 && !looked) {
+    return { ok: false, why: "This has a visual side and nobody looked at it. Run it on this PC and look: open the app/page (computer tool for a desktop window, browser tool for a page or local dev server), take a screenshot, use it like the user would, fix anything that looks or behaves wrong, then look again. Say what you saw.", todo: 'run it, screenshot it, interact with it, fix what looks off' };
   }
   const verified = tools.some((t) => /test|build|cargo|npm\s+run|pnpm|yarn|pytest|go\s+test|tsc|vitest|jest|make|dotnet|gradle|mvn|node\s|python\s|\.\/|curl/i.test(t.cmd || ''));
   const log = tools.slice(-25).map((t) => `${t.name}${t.cmd ? ' ' + t.cmd : ''}`).join('\n');
