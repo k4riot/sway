@@ -236,6 +236,50 @@ export function inputDialog({ title, placeholder = '', value = '', okLabel = 'OK
   });
 }
 
+/**
+ * A question from the agent: clickable answers plus a box to type your own.
+ * Resolves to the chosen/typed answer (or several with `multi`), or null if dismissed.
+ */
+export function questionDialog({ title = 'Question', question, context, options = [], multi = false, allowOther = true }) {
+  return new Promise((resolve) => {
+    let result = null;
+    const picked = new Set();
+    const other = h('textarea.q-other', { placeholder: options.length ? 'Or type your own answer…' : 'Type your answer…', rows: 2, spellcheck: 'true' });
+    const send = h('button.btn.primary', { on: { click: () => submit() } }, 'Send answer');
+    const submit = (one) => {
+      const typed = other.value.trim();
+      const vals = one != null ? [one] : [...picked, ...(typed ? [typed] : [])];
+      if (!vals.length) { other.focus(); return; }
+      result = multi ? vals.join('; ') : vals[0];
+      m.close();
+    };
+    const opts = options.map((o, i) => {
+      const label = typeof o === 'string' ? o : o.label;
+      const desc = typeof o === 'string' ? '' : o.description || '';
+      const b = h('button.q-opt', { on: { click: () => {
+        if (!multi) return submit(label);
+        picked.has(label) ? picked.delete(label) : picked.add(label);
+        b.classList.toggle('on', picked.has(label));
+      } } }, h('span.q-key', String(i + 1)), h('span.q-txt', h('b', label), desc ? h('span.q-desc', desc) : null));
+      return b;
+    });
+    other.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
+    const body = h('div.modal-body.q-body',
+      h('div.q-question', question || ''),
+      context ? h('div.q-context', context) : null,
+      opts.length ? h('div.q-opts', ...opts) : null,
+      multi && opts.length ? h('div.help', 'Pick any that apply, then send.') : null,
+      allowOther || !opts.length ? other : null);
+    const m = modal({ title, body, footer: [h('button.btn', { on: { click: () => m.close() } }, 'Skip'), ...(multi || allowOther || !opts.length ? [send] : [])], onClose: () => resolve(result) });
+    m.box.addEventListener('keydown', (e) => {
+      if (e.target === other || multi) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= opts.length) { e.preventDefault(); submit(typeof options[n - 1] === 'string' ? options[n - 1] : options[n - 1].label); }
+    });
+    requestAnimationFrame(() => (opts[0] || other).focus());
+  });
+}
+
 function attachTimeout(m, ms) {
   const bar = h('div.timeout-bar', h('span', { style: { width: '100%' } }));
   m.box.insertBefore(bar, m.box.children[1]);

@@ -6,6 +6,35 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.3.0 · 2026-12-03
+
+### ✨ Highlights
+- **Best-quality work loop.** With the local brain on, every task goes to the most capable model you can use
+  right now (subscriptions and free; pay-per-token too if you allow it), ranked by capability and adjusted by
+  each model's real success rate with you. After each task the brain checks the result against a strict
+  standard: poor work goes back to the same model with the reviewer's notes, and if it's still poor the next
+  best model takes over. It keeps going until the work passes or hits your limit (Routing → Local brain:
+  priority, standard, retries, give up after).
+- **The AI's own browser, with your accounts.** A real Edge/Chrome the AI drives (open, read, click, type,
+  screenshot). Sign in once in **Browser & accounts** (`/browser`), or import from Chrome or Edge with the
+  browser's own import screen, and the AI can use those accounts. When a site needs you, Sway opens the
+  window, tells you, and waits. You always type your own passwords; the AI never does.
+- **Researches instead of guessing.** New `web_search` and `web_fetch` tools, and a work standard in every
+  session: verify APIs, versions and facts, say what was checked, never present a guess as fact.
+- **Asks you, with clickable answers.** When a choice is really yours or it's stuck after researching, the AI
+  shows a question card: click an answer (or press 1–5) or type your own.
+- **Knows your PC.** On first run Sway scans the computer (OS, CPU, GPU, RAM, drives, installed toolchains,
+  Visual Studio/MSVC, Windows SDKs and WDK) and tells every model it's working directly on it. On Windows that
+  includes "your bash is Git Bash on Windows, not a Linux container", and how to run `build.ps1` and MSBuild.
+
+### Fixed
+- **Errors are never skipped.** Unexplained tool errors, "sandbox" claims and stand-in checks (like
+  cross-compiling instead of the real build) now fail the brain's check automatically and go back for a real fix.
+- **Stays on the main task.** Retries always carry your original request, and finishing a subtask no longer
+  counts as finishing the job.
+- **Search tools.** pi's grep, find and ls are now on, so lookups no longer all go through the shell. The Live
+  view counts shell reads and searches in the right lanes and adds a **web** lane.
+
 ## 0.2.0 · 2026-12-03
 
 ### ✨ Highlights

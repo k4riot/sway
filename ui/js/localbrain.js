@@ -101,19 +101,43 @@ export async function brainPick(brain, candidates, ctx) {
 }
 
 /** Is the work good enough? Returns { ok, why } (ok: true when the brain can't tell). */
-export async function brainReview(brain, { task, answer, toolErrors, edits, modelName }) {
+const STRICT_SYSTEM = `You are the quality gate for an AI coding agent's work. Hold it to a professional standard.
+FAIL the work if any of these is true:
+- it didn't fully do what was asked (parts missing, only a plan, or "you can now…" instead of doing it)
+- it left placeholders, TODOs, stubs, mock data or "simplified" versions where real work was asked for
+- code was changed but nothing was verified (no build, test, run or check in the tool log) and verifying was possible
+- tool errors were left unresolved, or the answer admits something doesn't work
+- the answer is cut off, empty, vague or contradicts the tool log
+- it only finished a step or subtask and called the whole request done
+- it says it worked in a sandbox/container or used a stand-in check instead of really building and running on the user's PC
+- it guessed facts, APIs or versions it could have checked
+PASS only work you would hand to the user as finished. A correct short answer to a question passes.
+Reply with JSON only: {"ok":true} or {"ok":false,"why":"one or two sentences: exactly what is missing or wrong and what to do"}`;
+
+export async function brainReview(brain, { task, answer, toolErrors, edits, modelName, tools = [], strict = true, attempt = 1 }) {
   if (!brain) return { ok: true };
+  // Hard rules first: no model call needed to catch these.
+  const a = String(answer || '');
+  if (/\b(sandbox|container(?:ised|ized)?|linux (?:vm|box|environment)|stand-?in (?:check|verification|build)|cross-?compil|x86_64-w64-mingw32|can(?:no|')t run windows|need(?:s)? (?:a )?real windows)\b/i.test(a)) {
+    return { ok: false, why: "You worked as if you were in a sandbox. You are on the user's own PC: on Windows your bash tool is Git Bash running natively, and it can run powershell.exe, MSBuild and the real toolchain. Build and verify for real here (e.g. powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\build.ps1), or install what's missing." };
+  }
+  if (toolErrors > 0 && !/\b(fixed|resolved|cause|because)\b/i.test(a)) {
+    return { ok: false, why: `${toolErrors} tool error(s) happened and the answer doesn't explain or resolve them. Find out why each one failed, fix it (install anything missing), and say what it affected.` };
+  }
+  const verified = tools.some((t) => /test|build|cargo|npm\s+run|pnpm|yarn|pytest|go\s+test|tsc|vitest|jest|make|dotnet|gradle|mvn|node\s|python\s|\.\/|curl/i.test(t.cmd || ''));
+  const log = tools.slice(-25).map((t) => `${t.name}${t.cmd ? ' ' + t.cmd : ''}`).join('\n');
   const user = [
     `User's request: ${String(task || '').replace(/\s+/g, ' ').trim().slice(0, 1500)}`,
-    `Model that did it: ${modelName}`,
-    `Files changed: ${edits} · tool errors: ${toolErrors}`,
+    `Model that did it: ${modelName} (attempt ${attempt})`,
+    `Files changed: ${edits} · tool errors: ${toolErrors} · verification run: ${verified ? 'yes' : 'no'}`,
+    log ? `Tool log (latest last):\n${log}` : 'Tool log: (no tools used)',
     '',
     'Final answer from the agent:',
     String(answer || '(no text answer)').trim().slice(0, 3000),
   ].join('\n');
   let text;
   try {
-    text = await invoke('brain_chat', { model: ollamaName(brain), system: REVIEW_SYSTEM, user, maxTokens: 80, port: portOf(brain) });
+    text = await invoke('brain_chat', { model: ollamaName(brain), system: strict ? STRICT_SYSTEM : REVIEW_SYSTEM, user, maxTokens: 120, port: portOf(brain) });
   } catch { return { ok: true }; }
   const j = parseJson(text);
   if (!j || j.ok !== false) return { ok: true };

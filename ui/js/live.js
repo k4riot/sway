@@ -12,6 +12,7 @@ const LANES = [
   { id: 'read', label: 'read', job: 'reads files', tools: ['read', 'view', 'cat'] },
   { id: 'edit', label: 'edit', job: 'writes changes', tools: ['edit', 'write', 'multiedit', 'apply_patch'] },
   { id: 'shell', label: 'shell', job: 'runs tests + commands', tools: ['bash', 'shell', 'exec'] },
+  { id: 'web', label: 'web', job: 'researches + browses', tools: ['web_search', 'web_fetch', 'browser', 'websearch', 'webfetch'] },
 ];
 
 const short = (m) => (m ? (m.name || m.id || '').replace(/\s*\(.*\)\s*$/, '') : '—');
@@ -55,9 +56,18 @@ export class LiveView {
     this.soon();
   }
 
-  laneOf(tool) {
+  laneOf(tool, args) {
     const n = String(tool || '').toLowerCase();
-    return LANES.find((l) => l.tools.some((t) => n === t || n.endsWith('_' + t) || n.startsWith(t + '_'))) || null;
+    if (/^(web_search|web_fetch|browser|websearch|webfetch)$/i.test(n)) return LANES.find((l) => l.id === 'web');
+    const lane = LANES.find((l) => l.tools.some((t) => n === t || n.endsWith('_' + t) || n.startsWith(t + '_'))) || null;
+    // Shell commands that only read, search or list count in those lanes.
+    if (lane?.id === 'shell' && args?.command) {
+      const c = String(args.command).trim().replace(/^(cd\s+\S+\s*(&&|;)\s*)+/i, '');
+      if (/^(cat|type|head|tail|less|more|bat|get-content|gc|sed\s+-n|nl)\b/i.test(c)) return LANES[2];
+      if (/^(rg|grep|egrep|findstr|ag|ack|select-string|sls|git\s+grep)\b/i.test(c) || /\|\s*(rg|grep|findstr|select-string)\b/i.test(c) && /^(cat|type|git\s+log)/i.test(c) === false) return LANES[1];
+      if (/^(ls|dir|find|fd|tree|get-childitem|gci|git\s+ls-files|wc\s+-l)\b/i.test(c)) return LANES[0];
+    }
+    return lane;
   }
 
   onEvent(ev) {
@@ -65,7 +75,8 @@ export class LiveView {
       case 'agent_start': this.lead.busy = true; this.lead.turnTools = 0; this.soon(); break;
       case 'agent_settled': this.lead.busy = false; for (const l of Object.values(this.lanes)) l.running = 0; this.soon(); break;
       case 'tool_execution_start': {
-        const lane = this.laneOf(ev.toolName);
+        const lane = this.laneOf(ev.toolName, ev.args);
+        (this.callLane ||= new Map()).set(ev.toolCallId, lane);
         this.lead.turnTools++;
         if (lane) {
           const s = this.lanes[lane.id];
@@ -77,7 +88,8 @@ export class LiveView {
         break;
       }
       case 'tool_execution_end': {
-        const lane = this.laneOf(ev.toolName);
+        const lane = this.callLane?.has(ev.toolCallId) ? this.callLane.get(ev.toolCallId) : this.laneOf(ev.toolName);
+        this.callLane?.delete(ev.toolCallId);
         if (lane) {
           const s = this.lanes[lane.id];
           s.running = Math.max(0, s.running - 1);

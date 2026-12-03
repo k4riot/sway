@@ -96,16 +96,21 @@ export async function openRouting(app, opts = {}) {
       return h('div.help', { style: { margin: '6px 0 10px' } }, 'Set up a local model first (Providers → Local models). It becomes the brain that picks the best of your models for every task.',
         h('div', { style: { marginTop: '8px' } }, h('button.btn.sm', { on: { click: () => { close(); app.connect.show(); } } }, 'Open Providers')));
     }
-    const sel = h('select', ...local.map((m) => h('option', { value: `${m.provider}/${m.id}`, selected: `${m.provider}/${m.id}` === cur.model }, `${m.name || m.id}`)));
-    sel.addEventListener('change', () => save({ model: sel.value }));
-    const redos = h('select', { style: { width: 'auto', minWidth: '170px' } }, ...[[0, 'Never'], [1, 'Once'], [2, 'Up to twice'], [3, 'Up to 3 times']].map(([v, l]) => h('option', { value: String(v), selected: v === cur.redos }, l)));
-    redos.addEventListener('change', () => save({ redos: Number(redos.value) }));
+    const sel_brain = h('select', ...local.map((m) => h('option', { value: `${m.provider}/${m.id}`, selected: `${m.provider}/${m.id}` === cur.model }, `${m.name || m.id}`)));
+    sel_brain.addEventListener('change', () => save({ model: sel_brain.value }));
+    const sel = (opts, val, key, w = '190px') => { const el = h('select', { style: { width: 'auto', minWidth: w } }, ...opts.map(([v, l]) => h('option', { value: String(v), selected: v === val }, l))); el.addEventListener('change', () => save({ [key]: typeof val === 'number' ? Number(el.value) : el.value })); return el; };
+    const row = (label, el) => h('div.field.row-inline', { style: { margin: '6px 0', display: 'flex', gap: '10px', alignItems: 'center', justifyContent: 'space-between' } }, h('span.label', label), el);
     return h('div',
-      toggleRow('Local brain routes the work', 'A model on your PC reads each task and hands it to the best of your models (subscriptions and free first, the strongest for hard work). Limits and errors move to its next pick.', cur.on, (v) => save({ on: v })),
-      h('div.field', { style: { margin: '6px 0 8px' } }, sel,
-        h('div.help', 'It only sees a short summary of the task, never your whole chat, so it answers in a second or two and barely uses your PC.')),
-      toggleRow('Check the work', 'After each task the brain checks the result; if it falls short, the next best model takes over and fixes it', cur.review, (v) => save({ review: v })),
-      h('div.field.row-inline', { style: { margin: '6px 0 10px', display: 'flex', gap: '10px', alignItems: 'center' } }, h('span.label', 'Hand poor work to another model'), redos));
+      toggleRow('Local brain routes the work', 'A model on your PC reads each task and hands it to the right model. Limits and errors move to the next one.', cur.on, (v) => save({ on: v })),
+      h('div.field', { style: { margin: '6px 0 8px' } }, sel_brain,
+        h('div.help', 'It only sees a short summary of the task, never your whole chat, so it decides in a second or two and barely uses your PC.')),
+      row('Priority', sel([['quality', 'Best quality'], ['balanced', 'Balanced'], ['save', 'Save quota']], cur.priority, 'priority')),
+      h('div.help', { style: { margin: '-2px 0 8px', fontSize: '12px', color: 'var(--text-2)', lineHeight: '1.45' } }, cur.priority === 'quality' ? 'Always the most capable model you can use right now (subscriptions and free), adjusted by how each one actually does for you. Super simple messages are still answered instantly on your PC.' : cur.priority === 'save' ? 'Free models first; stronger ones when they run out.' : 'The brain weighs capability against cost for each task.'),
+      toggleRow('Use pay-per-token models too', 'Include models billed per token (API keys) when picking the best one', cur.allowPaid, (v) => save({ allowPaid: v })),
+      toggleRow('Check the work', 'After each task the brain checks the result; poor work is sent back with notes, then handed to the next best model', cur.review, (v) => save({ review: v })),
+      row('Standard', sel([[true, 'Strict: finished, verified work'], [false, 'Lenient: only clear failures']].map(([v, l]) => [String(v), l]), String(cur.strict), 'strict')),
+      row('Retries on the same model', sel([[0, 'None, switch right away'], [1, 'Once'], [2, 'Twice'], [3, '3 times']], cur.retries, 'retries')),
+      row('Give up after', sel([[3, '3 attempts'], [6, '6 attempts'], [10, '10 attempts']], cur.maxLoops, 'maxLoops')));
   }
 
   function swarmRow() {

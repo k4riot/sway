@@ -376,6 +376,65 @@ async fn swarm_stop(state: State<'_, AppState>, id: Option<String>) -> Result<()
 // ------------------------------------------------------------------ updates and voice
 
 /// Latest published release on GitHub: { tag, url, notes } (None when it can't be checked).
+
+/// Sway's own browser profile (shared with the agent's browser tool), opened visibly so you can sign in
+/// or import from your other browsers. Closes the agent's hidden copy first: a profile runs in one browser.
+#[tauri::command]
+async fn browser_open(url: Option<String>) -> Result<String, String> {
+    let agent = platform::normal_agent_dir();
+    let profile = agent.join("sway-browser");
+    let exe = find_browser().ok_or("No Edge or Chrome found. Install Microsoft Edge or Google Chrome.")?;
+    if let Ok(t) = std::fs::read_to_string(agent.join("sway-browser-agent.json")) {
+        if let Some(pid) = serde_json::from_str::<Value>(&t).ok().and_then(|v| v["pid"].as_u64()) {
+            platform::kill_tree(pid as u32);
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
+        let _ = std::fs::remove_file(agent.join("sway-browser-agent.json"));
+    }
+    let _ = std::fs::create_dir_all(&profile);
+    let name = exe.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let target = match url.as_deref() {
+        Some("import") if name.contains("edge") => "edge://settings/profiles/importBrowsingData".to_string(),
+        Some("import") => "chrome://settings/importData".to_string(),
+        Some(u) if !u.is_empty() => u.to_string(),
+        _ => "https://accounts.google.com".to_string(),
+    };
+    std::process::Command::new(&exe)
+        .arg("--remote-debugging-port=0")
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .args(["--no-first-run", "--no-default-browser-check", "--window-size=1280,900"])
+        .arg(&target)
+        .spawn()
+        .map_err(|e| format!("Couldn't start {}: {e}", exe.display()))?;
+    Ok(if name.contains("edge") { "Edge".into() } else { "Chrome".into() })
+}
+
+fn find_browser() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("SWAY_BROWSER") {
+        if Path::new(&p).exists() { return Some(PathBuf::from(p)); }
+    }
+    let mut c: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        for var in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+            if let Ok(base) = std::env::var(var) {
+                let b = PathBuf::from(base);
+                c.push(b.join(r"Microsoft\Edge\Application\msedge.exe"));
+                c.push(b.join(r"Google\Chrome\Application\chrome.exe"));
+                c.push(b.join(r"BraveSoftware\Brave-Browser\Application\brave.exe"));
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        for p in ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"] {
+            c.push(PathBuf::from(p));
+        }
+    } else {
+        for n in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"] {
+            if let Some(p) = platform::which(n, &|_: &Path| false) { c.push(p); }
+        }
+    }
+    c.into_iter().find(|p| p.exists())
+}
+
 #[tauri::command]
 async fn update_check() -> Option<Value> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -1087,6 +1146,7 @@ fn main() {
             swarm_send,
             swarm_stop,
             update_check,
+            browser_open,
             clone_starter,
             voice_type,
         ])

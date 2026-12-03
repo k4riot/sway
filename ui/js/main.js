@@ -2,7 +2,7 @@
 
 import { invoke } from './bridge.js';
 import { PiClient } from './rpc.js';
-import { h, ICONS, toast, picker, confirmDialog, inputDialog, fmtTokens, fmtCost, baseName, esc, topModal } from './ui.js';
+import { h, ICONS, toast, picker, confirmDialog, inputDialog, questionDialog, modal, fmtTokens, fmtCost, baseName, esc, topModal } from './ui.js';
 import { renderCtx } from './render.js';
 import { Transcript } from './transcript.js';
 import { Composer } from './composer.js';
@@ -10,7 +10,7 @@ import { Sidebar } from './sidebar.js';
 import { ProgressPanel } from './progress.js';
 import { pickModel, pickThinking, pickSession, openSettings, showTree } from './commands.js';
 import { BrainView } from './brain.js';
-import { isListed, setSubscriptionProviders } from './modelui.js';
+import { isListed, setSubscriptionProviders, isSubscription } from './modelui.js';
 import { PrivateMode, SWITCH_KEY } from './private.js';
 import { openRouting, routingSummary } from './routing.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
@@ -23,7 +23,7 @@ import { Insights } from './insights.js';
 import { PluginsView } from './plugins.js';
 import { GraphView } from './graphify.js';
 import { LiveView } from './live.js';
-import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, retryAfterMs } from './router.js';
+import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, rankQuality, retryAfterMs, isFree } from './router.js';
 
 class App {
   constructor() {
@@ -102,6 +102,24 @@ class App {
   }
 
   /** Tells you when a newer Sway is published on GitHub. */
+  /** Sway's own browser: the AI uses it (with your accounts), you sign in or import into it. */
+  showBrowser() {
+    const open = async (url) => {
+      try { const b = await invoke('browser_open', { url }); toast(`${b} opened with Sway's profile`, 'success'); m.close(); }
+      catch (e) { toast(String(e), 'error'); }
+    };
+    const urlIn = h('input', { type: 'text', placeholder: 'Site to sign in to, e.g. github.com', spellcheck: 'false' });
+    urlIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(/^[a-z]+:/i.test(urlIn.value) ? urlIn.value : `https://${urlIn.value.trim()}`); });
+    const card = (icon, title, desc, btn, run) => h('div.br-card', h('div.br-ico', icon), h('div.br-txt', h('b', title), h('span', desc)), h('button.btn' + (btn.primary ? '.primary' : ''), { on: { click: run } }, btn.label));
+    const body = h('div.modal-body.br-body',
+      h('p.br-lead', 'The AI has its own real browser for research and for sites that need your accounts. Sign in once here and it stays signed in. When a site needs you, Sway opens this window and waits for you.'),
+      card('🔑', 'Sign in to a site', 'Opens the browser so you can sign in yourself. Sway never sees or types your passwords.', { label: 'Open', primary: true }, () => open(urlIn.value.trim() ? (/^[a-z]+:/i.test(urlIn.value) ? urlIn.value : `https://${urlIn.value.trim()}`) : '')),
+      h('div.field', { style: { margin: '-4px 0 10px 44px' } }, urlIn),
+      card('⇪', 'Import from Chrome or Edge', "Uses the browser's own import screen to bring in your sign-ins, bookmarks and passwords from the browser you use now.", { label: 'Import…' }, () => open('import')),
+      h('div.help', { style: { marginTop: '8px', fontSize: '12px', color: 'var(--text-2)' } }, 'It\'s a separate profile, so your normal browser is untouched. The AI pauses and asks you whenever a sign-in is needed.'));
+    const m = modal({ title: 'Browser & accounts', body, footer: [h('button.btn', { on: { click: () => m.close() } }, 'Close')] });
+  }
+
   async checkUpdate(manual = true) {
     const info = await invoke('update_check').catch(() => null);
     if (!info) { if (manual) toast('Couldn\'t check for updates right now.', 'warning'); return; }
@@ -546,7 +564,14 @@ class App {
   // ---------------------------------------------------------------- local brain (routes the work)
   brainCfg() {
     const b = this.settings.localBrain && typeof this.settings.localBrain === 'object' ? this.settings.localBrain : {};
-    return { on: b.on === true, model: b.model || BRAIN_DEFAULT, review: b.review !== false, redos: Number.isFinite(b.redos) ? Math.max(0, Math.min(3, b.redos)) : 1 };
+    return {
+      on: b.on === true, model: b.model || BRAIN_DEFAULT, review: b.review !== false,
+      // quality: always the most capable model that's available; balanced: the brain weighs cost; save: free first
+      priority: ['quality', 'balanced', 'save'].includes(b.priority) ? b.priority : 'quality',
+      allowPaid: b.allowPaid === true, strict: b.strict !== false && b.strict !== 'false',
+      retries: Number.isFinite(b.retries) ? Math.max(0, Math.min(3, b.retries)) : 1,
+      maxLoops: Number.isFinite(b.maxLoops) ? Math.max(1, Math.min(10, b.maxLoops)) : 6,
+    };
   }
 
   /** The brain model when the brain is on and its model is installed. */
@@ -561,10 +586,15 @@ class App {
     const brain = this.brainModel();
     const all = this.modelsCache?.all || [];
     const route = this.activeRoute();
-    const base = route ? this.router.members(route, all) : this.pickerModels();
+    const cfg = this.brainCfg();
+    // Best quality looks at every connected model you can use without paying per token
+    // (subscriptions and free), plus paid ones if you allow them.
+    const base = route ? this.router.members(route, all)
+      : cfg.priority === 'quality' ? all.filter((m) => isSubscription(m) || isFree(m) || cfg.allowPaid)
+      : this.pickerModels();
     const seen = new Set();
     const out = [];
-    for (const m of [...base, ...this.overflowModels(ctx)]) {
+    for (const m of [...base, ...(cfg.priority === 'quality' && !cfg.allowPaid ? [] : this.overflowModels(ctx))]) {
       const k = keyOf(m);
       if (seen.has(k) || k === keyOf(brain) || k === LOCAL_FALLBACK || this.router.coolingDown(k)) continue;
       seen.add(k);
@@ -586,7 +616,17 @@ class App {
     // Nothing else can take the work (all out, or none connected): the brain does it itself.
     const res = cands.length ? await brainPick(brain, cands, { ...ctx, current: keyOf(this.state.model), allowSelf: true, track: this.insights.summaryFor(cands) }) : { order: [brain], why: 'no other model is available, so the brain does it itself' };
     this.lb.busy = '';
-    const order = res?.order?.length ? res.order : rankBest(cands, ctx).slice(0, 1);
+    const cfgB = this.brainCfg();
+    const rate = (m) => this.insights.rate(m);
+    let order;
+    if (cfgB.priority === 'quality' && !(res?.order?.length && keyOf(res.order[0]) === keyOf(brain))) {
+      // Most capable first, adjusted by each model's real track record with you.
+      order = rankQuality(cands, ctx, rate);
+    } else if (cfgB.priority === 'save') {
+      order = [...rankQuality(cands.filter((m) => isFree(m)), ctx, rate), ...rankQuality(cands.filter((m) => !isFree(m)), ctx, rate)];
+    } else {
+      order = res?.order?.length ? res.order : rankBest(cands, ctx).slice(0, 1);
+    }
     let self = keyOf(order[0]) === keyOf(brain);
     // Super simple: the brain answers right here, in about a second (no pi, no tools).
     if (self && cands.length && !images?.length) {
@@ -607,8 +647,8 @@ class App {
       order.shift(); self = false;
       if (!order.length) order.push(...rankBest(cands, ctx).slice(0, 1));
     }
-    const why = res ? res.why || (self ? 'simple enough to answer here' : 'best fit for the task') : 'brain unavailable · best suited by size and price';
-    const rest = rankBest(cands.filter((m) => !order.includes(m)), ctx);
+    const why = cfgB.priority === 'quality' && !self ? `most capable available${res?.kind ? ` for ${res.kind}` : ''}${this.insights.rate(order[0]) !== null ? ` · ${Math.round(this.insights.rate(order[0]) * 100)}% success for you` : ''}` : res ? res.why || (self ? 'simple enough to answer here' : 'best fit for the task') : 'brain unavailable · best suited by size and price';
+    const rest = (cfgB.priority === 'balanced' ? rankBest : (a, c) => rankQuality(a, c, rate))(cands.filter((m) => !order.includes(m)), ctx);
     // The brain itself (and the unlimited local model) are always the last stop.
     const tail = [brain, (this.modelsCache?.all || []).find((m) => keyOf(m) === LOCAL_FALLBACK)].filter(Boolean);
     const chain = [];
@@ -632,39 +672,59 @@ class App {
   }
 
   /** After a run the brain picked: is the work good enough? If not, hand it to the next model. */
+  /**
+   * The work loop: after each turn the brain checks the result against the standard. Poor work goes
+   * back to the same model with the reviewer's notes (up to `retries` times); if it's still poor, the
+   * next most capable model takes over. It keeps going until the work passes or `maxLoops` is hit.
+   */
   async #brainCheck() {
     const run = this.routeRun;
     const cfg = this.brainCfg();
     const brain = this.brainModel();
     const tokens = (this.lastAssistant?.usage?.input || 0) + (this.lastAssistant?.usage?.output || 0);
     const rec = (ok) => run?.brain && this.insights.record(this.state.model, { ok, kind: run.kind, tokens, ms: Date.now() - (run.startedAt || Date.now()) });
-    if (!run?.brain || !brain || !cfg.review || this.advisor.phase || (run.redos || 0) >= cfg.redos) { if (run?.brain && !this.advisor.phase) rec(true); return; }
+    if (!run?.brain || !brain || !cfg.review || this.advisor.phase) { if (run?.brain && !this.advisor.phase) rec(true); return; }
     if (keyOf(this.state.model) === keyOf(brain)) { rec(true); return; } // the brain did the work itself (everything else was out)
     const answer = (this.lastAssistant?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
     const ar = this.advisor.run;
     const toolErrors = [...ar.errs.values()].reduce((a, b) => a + b, 0);
     this.lb.busy = 'checking';
-    this.live.onBrain('checking the work');
-    const verdict = await brainReview(brain, { task: run.ctx?.message, answer, toolErrors, edits: ar.edits, modelName: this.state.model?.name || keyOf(this.state.model) });
+    this.live.onBrain('checking the work against the standard');
+    const verdict = await brainReview(brain, { task: run.ctx?.message, answer, toolErrors, edits: ar.edits, modelName: this.state.model?.name || keyOf(this.state.model), tools: this.runTools || [], strict: cfg.strict, attempt: (run.loops || 0) + 1 });
     this.lb.busy = '';
     this.lb.reviews++;
     rec(verdict.ok);
-    if (verdict.ok || this.state.isStreaming || this.routeRun !== run) { this.live.onBrain('work looks good'); return; }
+    if (verdict.ok || this.state.isStreaming || this.routeRun !== run) { this.live.onBrain(run.loops ? `passed after ${run.loops + 1} attempts` : 'work meets the standard'); return; }
+    const cur = keyOf(this.state.model);
+    const curName = this.state.model?.name || cur;
+    run.loops = (run.loops || 0) + 1;
+    if (run.loops >= cfg.maxLoops) {
+      this.transcript.notice('warn', `<b>Stopped after ${run.loops} attempts.</b> The last check still found: ${esc(verdict.why)}`, [{ label: 'Try again', run: () => this.sendPrompt(`Keep going on my request: ${verdict.why}. Fix it properly and verify.`, []) }]);
+      return;
+    }
+    run.same ||= {};
+    const sameTries = run.same[cur] || 0;
+    // 1) Same model, with the reviewer's notes.
+    if (sameTries < cfg.retries) {
+      run.same[cur] = sameTries + 1;
+      this.lb.redos++;
+      this.transcript.routeNote(`Brain: not up to standard yet → ${curName} fixes it`, verdict.why, 'warn');
+      try { await this.pi.send({ type: 'prompt', message: `A reviewer checked your work and it isn't up to standard yet: ${verdict.why}\nMy original request (this is the goal, not just the last step): "${String(run.ctx?.message || '').slice(0, 1200)}"\nFix this properly. Don't stop at a partial or placeholder solution. Then verify it (build, run the tests or check the output) and tell me what you verified.` }); } catch (e) { toast(e.message, 'error'); }
+      return;
+    }
+    // 2) Persistently poor: the next most capable model takes over.
     const all = this.modelsCache?.all || [];
     const byKey = new Map(all.map((m) => [keyOf(m), m]));
-    const cur = keyOf(this.state.model);
     const next = run.route.models.map((k) => byKey.get(k)).find((m) => m && keyOf(m) !== cur && !run.tried.has(keyOf(m)) && !this.router.coolingDown(keyOf(m)) && keyOf(m) !== LOCAL_FALLBACK);
-    const curName = this.state.model?.name || cur;
     if (!next) { this.transcript.routeNote(`Brain: ${curName} fell short`, `${verdict.why} · no other model left to try`, 'warn'); return; }
-    run.redos = (run.redos || 0) + 1;
     run.tried.add(keyOf(next));
     this.lb.redos++;
     try {
       const r = await this.pi.send({ type: 'set_model', provider: next.provider, modelId: next.id });
       this.setModelState(r || next);
     } catch (e) { toast(`Brain: ${e.message}`, 'error'); return; }
-    this.transcript.routeNote(`Brain: ${curName} fell short → ${next.name || next.id}`, verdict.why, 'warn');
-    try { await this.pi.send({ type: 'prompt', message: `A reviewer checked the previous attempt at my request and found it fell short: ${verdict.why}\nYou are taking over from the previous model. Finish my original request above properly: fix what is missing or wrong, then verify the result.` }); } catch (e) { toast(e.message, 'error'); }
+    this.transcript.routeNote(`Brain: ${curName} keeps falling short → ${next.name || next.id}`, verdict.why, 'warn');
+    try { await this.pi.send({ type: 'prompt', message: `A reviewer checked the previous attempts at my request and they still fall short: ${verdict.why}\nMy original request (this is the goal): "${String(run.ctx?.message || '').slice(0, 1500)}"\nYou are taking over from the previous model. Finish that whole request properly: fix what is missing or wrong, then verify the result and tell me what you verified.` }); } catch (e) { toast(e.message, 'error'); }
   }
 
   /**
@@ -893,6 +953,7 @@ class App {
     this.live.onEvent(ev);
     this.#advisorObserve(ev);
     this.#loopGuard(ev);
+    if (ev.type === 'tool_execution_start') (this.runTools ||= []).push({ name: ev.toolName, cmd: ev.args?.command ? String(ev.args.command).slice(0, 120) : ev.args?.path ? String(ev.args.path).slice(0, 120) : '' });
     switch (ev.type) {
       case 'agent_start':
         this.state.isStreaming = true;
@@ -1028,6 +1089,15 @@ class App {
     const reply = (payload) => { if (!expired()) this.pi.respondUI(req.id, payload).catch(() => {}); };
     switch (req.method) {
       case 'select': {
+        // The agent's ask_user tool: a question card with clickable answers and a free-text box.
+        if (String(req.title || '').startsWith('[sway-ask]')) {
+          let q = {};
+          try { q = JSON.parse(String(req.title).slice(10)); } catch {}
+          this.live?.onBrain?.('waiting for your answer');
+          const v = await questionDialog({ title: q.header || 'Sway needs your input', question: q.question, context: q.context, options: q.options || [], multi: !!q.multi });
+          reply(v == null ? { cancelled: true } : { value: v });
+          break;
+        }
         const it = await picker({
           title: req.title || 'Choose', items: (req.options || []).map((o) => ({ id: o, title: o })),
           placeholder: 'Filter…', timeout: req.timeout,
@@ -1102,6 +1172,7 @@ class App {
       this.advisor.run = { edits: 0, errs: new Map(), repeat: null, reviewed: false };
       this.lengthCompacted = false;
       this.loop = { sig: '', n: 0 };
+      this.runTools = [];
     }
     if (!this.state.isStreaming && !String(message).startsWith('/')) await this.rewind.before(message);
     const routed = this.state.isStreaming ? undefined : await this.#routeFor(message, images);

@@ -194,6 +194,41 @@ export function isFailoverError(message) {
   return !/\b(abort(ed)?|cancel(l)?ed)\b/i.test(String(message || ''));
 }
 
+/**
+ * How capable a model is for agentic coding, 0-100, from what it is (family and size), with the
+ * price and reasoning flag as a fallback for models we don't recognise.
+ */
+export function capability(m) {
+  const n = `${m.id || ''} ${m.name || ''}`.toLowerCase();
+  const tiers = [
+    [97, /mythos|fable|opus|gpt-?5\.[2-9]|gpt-?5(\.\d+)?[- ]?(pro|codex|high|max)|gpt-?6|o3-pro|gemini[- ]?[3-9](\.\d+)?[- ]?(pro|ultra)|gemini[- ]4[- ](argon|ultra)|grok[- ]?[45][- ]?(heavy)?/],
+    [90, /gpt-?5(\.\d+)?(?![- ]?(mini|nano))|sonnet|o3\b|o4\b|gemini[- ]?[2-9](\.\d+)?[- ]?pro|kimi[- ]?k[2-9].*(pro|thinking)|deepseek[- ]?(v4|r2)|qwen3?[.\d-]*[- ]?(coder|max)|glm[- ]?[45]|minimax[- ]?m[2-9]|grok/],
+    [80, /deepseek|kimi|qwen.*(235|480|max)|mistral[- ]large|gpt-?4\.1|llama[- ]?4[- ]?maverick|gemini.*(neon|hydrogen)|command[- ]a/],
+    [70, /haiku|flash|mini|gpt-oss|qwen|llama|mistral|gemma|phi|nemotron|glm|flint/],
+    [50, /nano|lite|tiny|\b[1-9]b\b|small|sway-local/],
+  ];
+  // Fast/small variants of strong families sit below the full models.
+  const light = /flash|mini|lite|nano|haiku|small/.test(n) ? 12 : 0;
+  for (const [score, re] of tiers) if (re.test(n)) return Math.max(45, score - (score >= 80 ? light : 0)) + (m.reasoning ? 2 : 0);
+  const c = cost(m);
+  return (Number.isFinite(c) ? (c >= 15 ? 88 : c >= 5 ? 80 : c >= 1 ? 72 : 62) : 62) + (m.reasoning ? 4 : 0);
+}
+
+/** Best quality first: capability, adjusted by how the model actually did for you (rate 0..1). */
+export function rankQuality(models, ctx = {}, rate = () => null) {
+  return [...models]
+    .map((m) => {
+      let s = capability(m);
+      const r = rate(m);
+      if (r !== null) s += (r - 0.75) * 24; // a model that keeps failing drops below a slightly weaker one that delivers
+      if (ctx.images?.length && !(m.input || []).includes('image')) s -= 200;
+      if (ctx.contextTokens && m.contextWindow && m.contextWindow < ctx.contextTokens * 1.15) s -= 200;
+      return [m, s];
+    })
+    .sort((a, b) => b[1] - a[1])
+    .map(([m]) => m);
+}
+
 /** "Best suited" ranking: hard requirements first (vision, context), then capability for hard tasks
  *  (price is the proxy) or cost for easy ones. */
 export function rankBest(models, ctx) {
