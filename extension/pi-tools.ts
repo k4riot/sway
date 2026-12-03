@@ -714,7 +714,7 @@ export default function piTools(pi: any) {
 		name: "browser",
 		label: "Browser",
 		description:
-			"A real web browser with the user's own Sway browser profile (accounts they signed into stay signed in). Actions: open (url), read (page text + numbered elements), click (element number or CSS selector), type (element, text, submit?), key (Enter/Tab/Escape/PageDown…), scroll, back, screenshot, eval (JavaScript), signin (open the window so the user signs in themselves, then wait), show (open the window for the user), close.",
+			"A real web browser with the user's own Sway browser profile (accounts they signed into stay signed in). Actions: open (url), read (page text + numbered elements), click (element number or CSS selector), type (element, text, submit?), key (Enter/Tab/Escape/PageDown…), scroll, back, wait (ms, or until an element/CSS selector appears), screenshot, eval (JavaScript), signin (open the window so the user signs in themselves, then wait), show (open the window for the user), close.",
 		promptSnippet: "Use a real browser with the user's signed-in accounts",
 		promptGuidelines: [
 			"Use browser for sites that need JavaScript, accounts or interaction; use web_fetch for plain pages and docs.",
@@ -725,12 +725,13 @@ export default function piTools(pi: any) {
 			type: "object",
 			additionalProperties: false,
 			properties: {
-				action: { type: "string", enum: ["open", "read", "click", "type", "key", "scroll", "back", "screenshot", "eval", "signin", "show", "close"] },
+				action: { type: "string", enum: ["open", "read", "click", "type", "key", "scroll", "back", "wait", "screenshot", "eval", "signin", "show", "close"] },
 				url: { type: "string" },
 				element: { type: "string", description: "Element number from read, or a CSS selector" },
 				text: { type: "string", description: "Text to type, key name, or JavaScript for eval" },
 				submit: { type: "boolean", description: "Press Enter after typing" },
 				reason: { type: "string", description: "For signin: which account and why" },
+				ms: { type: "number", description: "For wait: milliseconds (default 1000, max 30000)" },
 			},
 			required: ["action"],
 		},
@@ -754,6 +755,21 @@ export default function piTools(pi: any) {
 				}
 				case "key": { await browser.key(String(p.text || "Enter")); await browser.settle(); return text(renderSnap(await browser.snapshot())); }
 				case "scroll": { await browser.eval("window.scrollBy(0, innerHeight * 0.85)"); await sleep(400); return text(renderSnap(await browser.snapshot())); }
+				case "wait": {
+					// Until a selector appears (up to ms, default 10 s), or simply for ms.
+					const ms = Math.min(Math.max(Number(p.ms ?? (p.element ? 10000 : p.text) ?? 1000) || 1000, 50), 30000);
+					if (p.element && !/^\d+$/.test(String(p.element))) {
+						const sel = JSON.stringify(String(p.element));
+						const end = Date.now() + ms;
+						while (Date.now() < end) {
+							if (await browser.eval(`!!document.querySelector(${sel})`).catch(() => false)) return text(`${p.element} is on the page.`);
+							await sleep(250);
+						}
+						return text(`Waited ${ms} ms; ${p.element} still isn't on the page.`);
+					}
+					await sleep(ms);
+					return text(`Waited ${ms} ms.`);
+				}
 				case "back": { await browser.eval("history.back()"); await sleep(800); await browser.settle(); return text(renderSnap(await browser.snapshot())); }
 				case "screenshot": {
 					const data = await browser.screenshot();

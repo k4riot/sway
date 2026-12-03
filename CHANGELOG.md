@@ -46,6 +46,8 @@ _Nothing yet._
   only prove it runs, not that the results are right (invariants, edge cases, long runs).
 
 ### Fixed
+- **Browser tool: `wait`.** Models expect to wait for a page (a number of milliseconds, or until an element
+  appears) and got a validation error instead. It's now an action.
 - **Download and progress bars print once.** Output where a program prints a new line for every progress step
   (Playwright's browser download, pip, npm and others) now shows as one line that updates in place, like a
   real terminal. Carriage-return redraws are handled the same way.
