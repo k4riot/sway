@@ -174,3 +174,8 @@ export async function brainFollowUp(brain, { task, answer, reason }) {
     return /^clear\b/i.test(t) || t.length < 8 ? '' : t.replace(/^["']|["']$/g, '').slice(0, 300);
   } catch { return ''; }
 }
+
+/** Quick health check: does the brain answer at all? Resolves to its reply. */
+export async function brainPing(brain) {
+  return invoke('brain_chat', { model: ollamaName(brain), system: 'Reply with exactly: ok', user: 'ping', maxTokens: 5, port: portOf(brain), json: false });
+}

@@ -74,9 +74,11 @@ export class Activity {
   }
 
   toggle(force) {
-    this.open = force ?? !this.open;
+    const want = force ?? !this.open;
+    if (want && this.app.queue?.open) this.app.queue.toggle(false);
+    this.open = want;
     this.el.hidden = !this.open;
-    document.body.classList.toggle('activity-open', this.open);
+    document.body.classList.toggle('activity-open', this.open || !!this.app.queue?.open);
     document.getElementById('btn-activity')?.classList.toggle('on', this.open);
     if (this.open) { this.render(); this.list.scrollTop = this.list.scrollHeight; }
   }

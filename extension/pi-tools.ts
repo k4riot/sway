@@ -161,6 +161,49 @@ function workflowSection(): string {
 	return L.join("\n");
 }
 
+// ------------------------------------------------------------------ project memory
+// What Sway has learned about this project (your conventions, decisions, what you approved or sent back).
+// Same file and slug as Sway's memory.rs.
+
+export function memorySlug(cwd: string): string {
+	const norm = cwd.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+	let h = 0x811c9dc5;
+	for (const b of Buffer.from(norm, "utf8")) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
+	const name = (norm.split("/").pop() || "project").replace(/[^a-z0-9_-]/g, "-").slice(0, 40) || "project";
+	return `${name}-${h.toString(16).padStart(8, "0")}`;
+}
+const memoryPath = (cwd: string) => join(AGENT_DIR, "sway-memory", `${memorySlug(cwd)}.md`);
+
+function memorySection(cwd: string): string {
+	let text = "";
+	try { text = readFileSync(memoryPath(cwd), "utf8").trim(); } catch { return ""; }
+	if (!text) return "";
+	if (text.length > 7000) text = "…(older entries trimmed)\n" + text.slice(-7000);
+	return `## What you already know about this project
+From earlier work with the user. Follow their conventions and preferences, don't repeat what they sent back, and build on what they approved. If something here is out of date, say so.
+
+${text.replace(/^# .*\n/, "")}`;
+}
+
+function memoryAdd(cwd: string, section: string, line: string) {
+	const p = memoryPath(cwd);
+	mkdirSync(join(AGENT_DIR, "sway-memory"), { recursive: true });
+	let text = "";
+	try { text = readFileSync(p, "utf8"); } catch {}
+	const clean = line.replace(/[\r\n]+/g, " ").trim();
+	if (!clean || text.includes(`- ${clean}\n`)) return;
+	const head = `## ${section}\n`;
+	if (!text) text = `# Project memory: ${cwd.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop()}\n\n`;
+	const i = text.indexOf(head);
+	if (i < 0) text = text.replace(/\n*$/, "\n\n") + head + `- ${clean}\n`;
+	else {
+		const after = text.indexOf("\n## ", i + head.length);
+		const at = after < 0 ? text.replace(/\n*$/, "\n").length : after + 1;
+		text = text.replace(/\n*$/, "\n").slice(0, at).replace(/\n*$/, "\n") + `- ${clean}\n` + text.slice(at);
+	}
+	writeFileSync(p, text);
+}
+
 // ------------------------------------------------------------------ web research
 
 function htmlToText(html: string): string {
@@ -537,9 +580,31 @@ export default function piTools(pi: any) {
 		sections["sway-work-standard"] = WORK_STANDARD;
 		try { const wf = workflowSection(); if (wf) sections["sway-workflows"] = wf; } catch {}
 		try { sections["sway-this-pc"] = pcSection(await thisPc(), ctx?.cwd || process.cwd()); } catch {}
+		try { const mem = memorySection(ctx?.cwd || process.cwd()); if (mem) sections["sway-project-memory"] = mem; } catch {}
 	});
 
 	pi.on("session_shutdown", async () => { await browser.close().catch(() => {}); });
+
+	if (!providedElsewhere("remember")) pi.registerTool({
+		name: "remember",
+		label: "Remember",
+		description: "Save something durable about THIS project to Sway's project memory, so future sessions (and other models) know it: a convention or preference the user stated, a decision you made together, or a lesson learned (e.g. how to build or test it, a pitfall). One short line. Don't save task progress or anything temporary.",
+		promptSnippet: "Save a durable fact about this project to project memory",
+		parameters: {
+			type: "object",
+			additionalProperties: false,
+			properties: {
+				fact: { type: "string", description: "One short line, written so it makes sense later without this conversation" },
+				kind: { type: "string", enum: ["convention", "decision", "lesson"], description: "convention = how the user wants things done; decision = what was chosen and why; lesson = how this project works or a pitfall" },
+			},
+			required: ["fact", "kind"],
+		},
+		async execute(_id: string, p: any, _s: any, _u: any, ctx: any) {
+			const section = p.kind === "decision" ? "Decisions" : p.kind === "lesson" ? "Lessons" : "Conventions & preferences";
+			memoryAdd(ctx?.cwd || process.cwd(), section, String(p.fact || ""));
+			return text(`Saved to project memory (${section}).`);
+		},
+	});
 
 	if (!providedElsewhere("ask_user")) pi.registerTool({
 		name: "ask_user",

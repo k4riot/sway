@@ -16,6 +16,10 @@ import { openRouting, routingSummary } from './routing.js';
 import { Activity } from './activity.js';
 import { ensureWorkflows } from './workflows.js';
 import { PopoutHost, popButton, startPopout } from './popout.js';
+import { runDoctor } from './doctor.js';
+import { Notifier } from './notify.js';
+import { TaskQueue } from './queue.js';
+import { openSetup } from './setup.js';
 
 const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
@@ -100,6 +104,8 @@ class App {
       return send(cmd, ...rest);
     };
     this.popouts = new PopoutHost(this);
+    this.notify = new Notifier(this);
+    this.queue = new TaskQueue(this);
     this.pi.onEvent((rec) => this.#onEvent(rec));
     await this.pi.attach();
 
@@ -116,6 +122,7 @@ class App {
     tuneLocal(this).catch(() => {});
     setTimeout(() => this.checkUpdate(false), 8000);
     if (!this.isPrivate) setTimeout(() => ensureWorkflows(this).catch(() => {}), 5000);
+    if (!this.settings.onboarded && !this.isPrivate) setTimeout(() => openSetup(this).catch((e) => console.error(e)), 2500);
   }
 
   /** Tells you when a newer Sway is published on GitHub. */
@@ -143,7 +150,16 @@ class App {
     const v = (x) => String(x).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
     const [a, b] = [v(info.tag), v(info.current)];
     const newer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
-    if (newer) toast(`Sway ${info.tag} is out (you have ${info.current}).`, 'info', { timeout: 15000, actions: [{ label: 'Download', run: () => invoke('open_url', { url: info.url }).catch(() => {}) }] });
+    if (newer) {
+      const install = async () => {
+        if (this.state.isStreaming && !(await confirmDialog({ title: 'Update now?', message: 'Sway is working on a task. Updating closes Sway and stops it.', okLabel: 'Update' }))) return;
+        toast(`Downloading Sway ${info.tag}${info.assetSize ? ` (${Math.round(info.assetSize / 1048576)} MB)` : ''}… Sway restarts by itself when it's installed.`, 'info', { timeout: 60000 });
+        try { await invoke('update_install', { url: info.asset }); }
+        catch (e) { toast(`Update failed: ${e}`, 'error', { timeout: 12000, actions: [{ label: 'Open download page', run: () => invoke('open_url', { url: info.url }).catch(() => {}) }] }); }
+      };
+      toast(`Sway ${info.tag} is out (you have ${info.current}).`, 'info', { timeout: 20000, actions: info.asset ? [{ label: 'Update now', run: install }, { label: "What's new", run: () => invoke('open_url', { url: info.url }).catch(() => {}) }] : [{ label: 'Download', run: () => invoke('open_url', { url: info.url }).catch(() => {}) }] });
+      if (!manual) this.notify?.send('done', `Sway ${info.tag} is available`, 'Open Sway and click Update now.');
+    }
     else if (manual) toast(`You're on the latest Sway (${info.current}).`, 'success');
   }
 
@@ -751,6 +767,8 @@ class App {
     if (verdict.waiting) {
       // Paused on purpose for your approval or answers (e.g. a Superpowers design or plan): not done, not failed.
       this.live.onBrain('waiting for your go-ahead');
+      this.notify?.send('question', 'Sway · Waiting for your go-ahead', answer);
+      this.queue?.event('waiting');
       return;
     }
     if (verdict.ok) {
@@ -823,21 +841,55 @@ class App {
     const run = this.routeRun;
     if (this.settings.signoff === false || this.state.isStreaming) return;
     const did = (this.runTools || []).filter((t) => !/^(progress|display|ask_user)$/.test(t.name)).length;
-    if (!did && String(answer || '').length < 700 && !warn) return; // a quick answer doesn't need a sign-off
-    this.signoffEl?.remove();
+    if (!did && String(answer || '').length < 700 && !warn) { this.notify?.send('done', 'Sway · Done', answer); this.queue?.event('done'); return; } // a quick answer doesn't need a sign-off
+    // A queued task's sign-off stays until you answer it; any other open one is replaced by the newest.
+    if (this.signoffEl && !this.signoffEl.dataset.q) this.signoffEl.remove();
     const task = String(run?.ctx?.message || this.lastPrompt?.message || '').slice(0, 1500);
     const model = this.state.model;
     const yes = h('button.btn.sm.so-yes', { on: { click: () => {
       card.classList.add('done'); card.replaceChildren(h('span.so-ico', '✓'), h('span', 'You marked this done'));
       if (model) this.insights.record(model, { ok: true, kind: run?.kind || 'code' });
       this.activity?.log('ok', 'You approved the result');
+      if (card.dataset.q) { if (this.queue?.current?.id === card.dataset.q) this.queue.event('approved'); else this.queue?.approveLater(card.dataset.q); }
+      this.#remember('Approved', `${new Date().toISOString().slice(0, 10)} · ${model?.name || model?.id || 'model'} · ${one(task, 160)}`);
     } } }, 'Yes, done');
     const no = h('button.btn.sm.so-no', { on: { click: () => this.#rejectWork(card, task, answer, model, run) } }, 'No');
     const card = h('div.signoff' + (warn ? '.warn' : ''),
       h('span.so-q', warn ? 'This may not be finished. Is it good enough?' : 'Is this done to your standard?'),
       h('span.so-sub', 'Your answer finishes the task or sends it back.'), yes, no);
+    card.dataset.q = this.queue?.current?.id || '';
     this.signoffEl = this.transcript.add(card);
+    this.queue?.event(warn ? 'gaveup' : 'signoff', warn ? 'still not up to standard after every attempt' : '');
+    this.notify?.send(warn ? 'error' : 'signoff', warn ? 'Sway · May not be finished' : 'Sway · Ready for your review', task);
     this.transcript.scrollToEnd?.();
+  }
+
+  /** Adds a line to this project's memory (what you approved or sent back), unless memory is off. */
+  #remember(section, line) {
+    const m = this.settings.memory && typeof this.settings.memory === 'object' ? this.settings.memory : {};
+    if (m.on === false || !this.state.cwd) return;
+    invoke('memory_add', { cwd: this.state.cwd, section, line }).catch((e) => this.activity?.log('err', "Couldn't save to project memory", String(e)));
+  }
+
+  /** View and edit what Sway remembers about this project. */
+  async showMemory() {
+    const cwd = this.state.cwd;
+    if (!cwd) { toast('Open a project folder first.', 'warning'); return; }
+    const text = await invoke('memory_get', { cwd }).catch(() => '');
+    const ta = h('textarea.mem-text', { spellcheck: 'false', placeholder: 'Nothing remembered yet. Sway adds what you approve or send back, and models save conventions, decisions and lessons with the remember tool. You can also write here: one "- line" per fact, under a "## Section".' });
+    ta.value = text;
+    const on = !(this.settings.memory && this.settings.memory.on === false);
+    const tog = h('label.pd-muted', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center', marginRight: 'auto' } },
+      h('input', { type: 'checkbox', checked: on, on: { change: (e) => this.updateSettings({ memory: { on: e.target.checked } }) } }), 'Remember sign-offs for this and other projects');
+    const m = modal({
+      title: `Project memory · ${cwd.split(/[\\/]/).filter(Boolean).pop()}`,
+      body: h('div.modal-body', h('p.pd-muted', { style: { marginTop: 0 } }, 'Every model Sway routes to reads this before working on this project.'), ta),
+      footer: [tog,
+        h('button.btn', { on: { click: async () => { if (await confirmDialog({ title: 'Forget this project?', message: 'Clears everything Sway remembers about this project.', okLabel: 'Forget', danger: true })) { await invoke('memory_set', { cwd, text: '' }); m.close(); toast('Forgotten.', 'success'); } } } }, 'Forget all'),
+        h('button.btn.primary', { on: { click: async () => { try { await invoke('memory_set', { cwd, text: ta.value }); m.close(); toast('Project memory saved. New messages use it.', 'success'); } catch (e) { toast(String(e), 'error'); } } } }, 'Save')],
+    });
+    m.box.style.width = 'min(760px, 94vw)';
+    m.box.style.maxWidth = 'min(760px, 94vw)';
   }
 
   /** A model you asked for by name ("use opus", "have gemini flash do it", "the local brain"). */
@@ -891,6 +943,7 @@ class App {
     card.classList.add('done', 'rejected');
     card.replaceChildren(h('span.so-ico', '↻'), h('span', `Sent back: ${reason}`));
     this.activity?.log('warn', `You sent it back: ${reason}`);
+    if (card.dataset.q && this.queue?.current?.id === card.dataset.q) this.queue.event('rejected');
     const brain = this.brainModel();
     let details = '';
     if (brain) {
@@ -923,6 +976,7 @@ class App {
     } else if (brain) {
       this.transcript.routeNote('Brain: sending it back', 'it picks the model for the fix');
     }
+    this.#remember('Sent back (and why)', `${new Date().toISOString().slice(0, 10)} · ${model?.name || model?.id || 'model'} · ${one(task, 120)} → ${one(reason + (details ? ` (${details})` : ''), 200)}`);
     const msg = `I reviewed your result and it's not up to my standard yet.\nWhat's wrong: ${reason}${details ? `\nDetails: ${details}` : ''}\nMy original request (this is the goal): "${task}"\nFix this properly and completely. Check the current state first, don't redo what's already good, verify the result for real, and tell me exactly what you changed and verified.`;
     await this.sendPrompt(msg, []);
   }
@@ -1183,8 +1237,8 @@ class App {
         const secs = this.runStart ? Math.round((Date.now() - this.runStart) / 1000) : 0;
         const sum = `${secs}s · ${this.runToolCount || 0} tool${this.runToolCount === 1 ? '' : 's'}${this.runErrCount ? ` · ${this.runErrCount} error${this.runErrCount === 1 ? '' : 's'}` : ''}`;
         if (this.settings.showLifecycle !== false) {
-          if (ev.aborted) t.lifecycle('stop', 'Stopped', sum);
-          else if (this.routeErr) t.lifecycle('err', 'Ended with an error', one(this.routeErr));
+          if (ev.aborted) { t.lifecycle('stop', 'Stopped', sum); if (!this.retryAborted) this.queue?.event('aborted'); }
+          else if (this.routeErr) { t.lifecycle('err', 'Ended with an error', one(this.routeErr)); this.notify?.send('error', 'Sway · Task stopped with an error', this.routeErr); this.queue?.event('error', this.routeErr); }
           else t.lifecycle(this.runErrCount ? 'warn' : 'ok', this.runErrCount ? 'Finished · some tools failed' : 'Finished', sum);
         }
       }
@@ -1322,6 +1376,7 @@ class App {
           let q = {};
           try { q = JSON.parse(String(req.title).slice(10)); } catch {}
           this.live?.onBrain?.('waiting for your answer');
+          this.notify?.send('question', `Sway · ${q.header || 'Question'}`, q.question);
           const v = await questionDialog({ title: q.header || 'Sway needs your input', question: q.question, context: q.context, options: q.options || [], multi: !!q.multi });
           reply(v == null ? { cancelled: true } : { value: v });
           break;
@@ -1751,7 +1806,7 @@ function firstUserText(messages) {
 const popoutName = new URLSearchParams(location.search).get('popout');
 if (popoutName) {
   // This window is a popped-out panel (Progress, Knowledge graph, Live, Activity), not the app.
-  startPopout(popoutName, { ProgressPanel, LiveView, Activity, GraphView }).catch((e) => console.error(e));
+  if (popoutName !== 'doctor') startPopout(popoutName, { ProgressPanel, LiveView, Activity, GraphView }).catch((e) => console.error(e));
 } else {
   const app = new App();
   window.piApp = app;

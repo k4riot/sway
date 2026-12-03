@@ -15,6 +15,8 @@ mod graphify;
 mod gitops;
 mod swarm;
 mod workflows;
+mod doctor;
+mod memory;
 mod accounts;
 mod private;
 mod providers;
@@ -449,6 +451,73 @@ async fn workflow_install(state: State<'_, AppState>, which: String) -> Result<S
     tauri::async_runtime::spawn_blocking(move || workflows::install(&which, &settings)).await.map_err(|e| e.to_string())?
 }
 
+
+/// Self-test: every part of Sway on this PC, with what to do about anything broken.
+#[tauri::command]
+async fn doctor_run(state: State<'_, AppState>) -> Result<Vec<doctor::Check>, String> {
+    let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || doctor::run(&settings)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn doctor_fix(state: State<'_, AppState>, id: String) -> Result<String, String> {
+    let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || doctor::fix(&id, &settings)).await.map_err(|e| e.to_string())?
+}
+
+
+#[tauri::command]
+fn memory_get(cwd: String) -> String {
+    memory::get(&cwd)
+}
+
+#[tauri::command]
+fn memory_set(cwd: String, text: String) -> Result<(), String> {
+    memory::set(&cwd, &text)
+}
+
+#[tauri::command]
+fn memory_add(cwd: String, section: String, line: String) -> Result<(), String> {
+    memory::add(&cwd, &section, &line)
+}
+
+
+/// One-click update (Windows): downloads the release installer, then after Sway quits installs it silently
+/// and starts the new version. Elsewhere it opens the download.
+#[tauri::command]
+async fn update_install(app: AppHandle, url: String) -> Result<(), String> {
+    if !url.starts_with("https://github.com/k4riot/sway/releases/download/") {
+        return Err("That isn't a Sway release download.".into());
+    }
+    if !cfg!(windows) {
+        return open_url(app, url);
+    }
+    let dest = std::env::temp_dir().join("Sway-update-setup.exe");
+    let d2 = dest.clone();
+    tauri::async_runtime::spawn_blocking(move || plugins::download(&url, &d2)).await.map_err(|e| e.to_string())??;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let script = format!(
+        "$p={pid}; while (Get-Process -Id $p -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 300 }}; Start-Process -FilePath '{setup}' -ArgumentList '/S' -Wait; Start-Process -FilePath '{exe}'",
+        pid = std::process::id(),
+        setup = dest.display().to_string().replace('\'', "''"),
+        exe = exe.display().to_string().replace('\'', "''"),
+    );
+    let mut c = std::process::Command::new("powershell.exe");
+    c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", &script]);
+    platform::hide_console(&mut c);
+    c.spawn().map_err(|e| format!("Couldn't start the installer: {e}"))?;
+    app.exit(0);
+    Ok(())
+}
+
+
+/// The PC scan the pi-tools extension saves on first run (OS, hardware, toolchains), if it exists yet.
+#[tauri::command]
+fn pc_profile() -> Option<Value> {
+    let t = std::fs::read_to_string(platform::normal_agent_dir().join("sway-pc.json")).ok()?;
+    serde_json::from_str(&t).ok()
+}
+
 #[tauri::command]
 async fn update_check() -> Option<Value> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -463,7 +532,14 @@ async fn update_check() -> Option<Value> {
         }?;
         let v: Value = serde_json::from_str(&body).ok()?;
         let tag = v.get("tag_name")?.as_str()?.to_string();
+        // The installer for this OS, for one-click updates.
+        let want = if cfg!(windows) { "-setup.exe" } else if cfg!(target_os = "macos") { ".dmg" } else { ".AppImage" };
+        let asset = v.get("assets").and_then(Value::as_array).and_then(|a| {
+            a.iter().find(|x| x.get("name").and_then(Value::as_str).is_some_and(|n| n.ends_with(want)))
+        });
         Some(json!({
+            "asset": asset.and_then(|x| x.get("browser_download_url")).and_then(Value::as_str).unwrap_or(""),
+            "assetSize": asset.and_then(|x| x.get("size")).and_then(Value::as_u64).unwrap_or(0),
             "tag": tag,
             "url": v.get("html_url").and_then(Value::as_str).unwrap_or("https://github.com/k4riot/sway/releases"),
             "notes": v.get("body").and_then(Value::as_str).unwrap_or("").chars().take(1200).collect::<String>(),
@@ -1066,6 +1142,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             get_launch,
@@ -1163,6 +1240,13 @@ fn main() {
             browser_open,
             workflow_status,
             workflow_install,
+            doctor_run,
+            doctor_fix,
+            memory_get,
+            memory_set,
+            memory_add,
+            update_install,
+            pc_profile,
             clone_starter,
             voice_type,
         ])

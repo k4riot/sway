@@ -65,6 +65,14 @@ pub struct Settings {
     pub signoff: serde_json::Value,
     /// Built-in workflows (Superpowers, CLI-Anything): { auto: bool, superpowers: bool, cliAnything: bool }.
     pub workflows: serde_json::Value,
+    /// Desktop notifications: { on, always, kinds: { done, signoff, question, error, queue } }.
+    pub notifications: serde_json::Value,
+    /// Per-project memory: { on }.
+    pub memory: serde_json::Value,
+    /// Task queue: { fresh, unattended }.
+    pub queue: serde_json::Value,
+    /// First-run setup finished.
+    pub onboarded: bool,
     /// Started/Finished markers in the chat (null = on).
     pub show_lifecycle: serde_json::Value,
     /// Parallel agents ({ agents, review }).
@@ -109,6 +117,10 @@ impl Default for Settings {
             local_brain: serde_json::Value::Null,
             signoff: serde_json::Value::Null,
             workflows: serde_json::Value::Null,
+            notifications: serde_json::Value::Null,
+            memory: serde_json::Value::Null,
+            queue: serde_json::Value::Null,
+            onboarded: false,
             show_lifecycle: serde_json::Value::Null,
             swarm: serde_json::Value::Null,
             rewind: serde_json::Value::Null,

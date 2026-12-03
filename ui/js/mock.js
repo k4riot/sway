@@ -304,6 +304,24 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'browser_open': return 'Edge';
         case 'workflow_status': return { superpowers: true, superpowersVersion: '7.0.2', cliAnything: false, cliHub: false, cliHubVersion: '', hubSkill: false, git: true, python: 'py' };
         case 'workflow_install': await new Promise((r) => setTimeout(r, 800)); return 'ok';
+        case 'doctor_run': await new Promise((r) => setTimeout(r, 900)); return [
+          { id: 'pi', label: 'pi', state: 'ok', detail: 'pi 1.7.0 · C:\\Users\\dev\\AppData\\Roaming\\npm\\pi.cmd' },
+          { id: 'node', label: 'Node.js', state: 'warn', detail: 'v20.11.0: the AI browser needs Node 22 or newer.', fix: 'node' },
+          { id: 'ext', label: 'Sway extensions', state: 'ok', detail: 'pi-app, pi-brain, pi-tools and pi-pc are installed.' },
+          { id: 'git', label: 'Git', state: 'ok', detail: 'git version 2.47.1.windows.1' },
+          { id: 'python', label: 'Python 3', state: 'ok', detail: 'via py' },
+          { id: 'superpowers', label: 'Superpowers', state: 'ok', detail: 'installed · v7.0.2' },
+          { id: 'cli-anything', label: 'CLI-Anything', state: 'ok', detail: 'installed' },
+          { id: 'cli-hub', label: 'CLI-Hub', state: 'warn', detail: 'not installed', fix: 'cli-hub' },
+          { id: 'browser', label: 'AI browser', state: 'ok', detail: 'msedge.exe works headless.' },
+          { id: 'pc', label: 'PC control', state: 'ok', detail: 'Helper compiled and answered (screen, mouse, keyboard, windows, UI Automation).' },
+          { id: 'pcscan', label: 'PC scan', state: 'ok', detail: "Every model knows this PC's OS, hardware and toolchains." }];
+        case 'doctor_fix': await new Promise((r) => setTimeout(r, 600)); return 'Installing in a new window: winget install --id OpenJS.NodeJS.LTS -e. Restart Sway when it finishes.';
+        case 'memory_get': return localStorage.getItem('mock.mem') || '';
+        case 'memory_set': localStorage.setItem('mock.mem', args.text); return null;
+        case 'memory_add': { const t = localStorage.getItem('mock.mem') || '# Project memory: runtime\n\n'; localStorage.setItem('mock.mem', t + `## ${args.section}\n- ${args.line}\n\n`); return null; }
+        case 'update_install': return null;
+        case 'pc_profile': return { scanned: new Date().toISOString(), platform: 'win32', os: 'Microsoft Windows 11 Pro', build: '26100', arch: '64-bit', cpu: 'AMD Ryzen 9 7950X3D 16-Core Processor', cores: 32, ramGb: 64, gpu: 'NVIDIA GeForce RTX 4090', drives: 'C: 412 GB free; F: 1630 GB free', tools: { git: 'git version 2.47.1', node: 'v20.11.0', python: 'Python 3.12.4', cargo: 'cargo 1.83.0', dotnet: '9.0.100' }, visualStudio: 'Visual Studio Community 2022', wdk: true };
         case 'voice_type': window.__voice = (window.__voice || 0) + 1; return null;
         // parallel agents
         case 'repo_info': return { isRepo: true, root: cwd, branch: 'main', dirty: 2 };

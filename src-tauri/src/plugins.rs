@@ -564,7 +564,7 @@ fn valid_subpath(sub: &str) -> bool {
 }
 
 /// Downloads a URL to a file with Windows PowerShell (no extra dependencies, honours system proxies).
-fn download(url: &str, dest: &Path) -> Result<(), String> {
+pub(crate) fn download(url: &str, dest: &Path) -> Result<(), String> {
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }

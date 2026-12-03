@@ -33,6 +33,18 @@ export class Composer {
     document.getElementById('btn-attach').addEventListener('click', () => this.pickFiles());
     document.getElementById('btn-slash').addEventListener('click', () => { this.setText('/', true); this.#onInput(); });
     document.getElementById('btn-voice').addEventListener('click', () => this.app.voice());
+    document.getElementById('btn-queue').addEventListener('click', () => {
+      const t = this.input.value.trim();
+      if (t && !t.startsWith('/')) { this.setText('', true); this.app.queue.add(t); }
+      this.app.queue.toggle(true);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.altKey && e.key === 'Enter' && document.activeElement === this.input) {
+        e.preventDefault();
+        const t = this.input.value.trim();
+        if (t) { this.setText('', true); this.app.queue.add(t); }
+      }
+    });
     document.getElementById('btn-swarm').addEventListener('click', () => {
       const t = this.input.value.trim();
       if (t && !t.startsWith('/')) { this.setText('', true); this.app.swarm.run(t); }

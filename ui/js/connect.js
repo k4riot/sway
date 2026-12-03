@@ -509,6 +509,8 @@ export class ConnectView {
     if (this.changed) this.app.modelsCache = null;
     this.app.renderModelChip?.();
     this.app.composer?.focus();
+    // Straight on to the guided setup the first time.
+    if (!this.app.settings.onboarded && !this.app.isPrivate) import('./setup.js').then((m) => m.openSetup(this.app)).catch(() => {});
   }
 }
 

@@ -6,6 +6,35 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.8.0 · 2026-12-03
+
+### ✨ Highlights
+- **Guided setup.** The first time you open Sway (or any time with `/setup`): what Sway learned about your PC,
+  the self-test with one-click fixes, accounts and the local brain, browser sign-ins, the built-in workflows,
+  and notifications.
+- **Self-test** (`/doctor`). Checks every part of Sway on your PC and says how to fix anything broken: pi,
+  Sway's extensions and any load errors or tool conflicts, Node.js, Git, Python, Superpowers, CLI-Anything,
+  CLI-Hub, the AI browser (opens a real page), PC control (compiles and pings the helper), the PC scan, your
+  models and private-mode list, the local brain (round-trip), pop-out windows, notifications and updates.
+  Missing tools install with one click (winget), workflows reinstall in place.
+- **Desktop notifications.** When you're in another app or a game, Sway tells you when a task is done, ready
+  for your sign-off, asks a question or needs a sign-in, fails, or the queue finishes, and flashes its taskbar
+  button. Quiet while you're looking at Sway; choose which ones in setup.
+- **Project memory** (`/memory`). Sway remembers each project: your conventions and preferences, decisions,
+  lessons, what you approved and what you sent back (and why). Every model it routes to reads it first, so
+  you stop repeating yourself; models add to it with a new `remember` tool. View, edit or forget it any time.
+- **Task queue** (composer button, `Ctrl+Alt+Enter`, `/queue`). Line up tasks and Sway works through them
+  one by one, each with the full quality loop, optionally in a fresh chat each. It waits for your sign-off
+  before the next one, or in "don't wait" mode moves on when the brain passes the work and keeps every
+  sign-off for you to review later (click a task to jump to it). Overnight runs, sorted.
+- **One-click updates.** When a new release is out, **Update now** downloads the installer, installs it
+  silently and restarts Sway on the new version.
+
+### Fixed
+- Installing the built-in workflows no longer restarts pi in the middle of a conversation (which redrew the
+  chat and dropped sign-off cards): it restarts by itself only in an empty chat, otherwise it offers
+  **Reload now**.
+
 ## 0.7.0 · 2026-12-03
 
 ### ✨ Highlights

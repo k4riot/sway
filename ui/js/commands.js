@@ -1,3 +1,5 @@
+import { openSetup } from './setup.js';
+import { runDoctor } from './doctor.js';
 // Slash commands. pi's built-in TUI commands aren't available over RPC, so each one is
 // implemented here on top of RPC calls; TUI-only flows (/login, /mcp, …) hand the session to
 // a real terminal. Extension commands, prompt templates and skills come from `get_commands`.
@@ -23,6 +25,10 @@ export const BUILTINS = [
   { name: 'usage', desc: 'Usage meter: tokens today, limits hit, resets and accounts', keywords: 'quota limits meter tokens cost accounts', run: (app) => app.insights.showUsage() },
   { name: 'voice', desc: 'Talk instead of typing (Windows voice typing)', keywords: 'mic dictate speech talk', run: (app) => app.voice() },
   { name: 'update', desc: 'Check for a newer Sway', run: (app) => app.checkUpdate(true) },
+  { name: 'setup', desc: 'Guided setup: your PC, self-test, models, browser, workflows, notifications', keywords: 'onboarding wizard start configure', run: (app) => openSetup(app) },
+  { name: 'doctor', desc: 'Self-test: check every part of Sway on this PC and fix problems', keywords: 'health check diagnose test broken', run: (app) => runDoctor(app) },
+  { name: 'queue', args: '[task]', desc: 'Line up tasks to run one after another (/queue <task> adds one)', keywords: 'queue batch overnight later list', run: (app, a) => { if (a && a.trim()) app.queue.add(a); app.queue.toggle(true); } },
+  { name: 'memory', desc: 'What Sway remembers about this project (conventions, decisions, what you approved or sent back)', keywords: 'remember project notes conventions', run: (app) => app.showMemory() },
   { name: 'activity', desc: 'Everything that happened in this task, color-coded and searchable', run: (app) => app.activity.toggle(true) },
   { name: 'browser', desc: 'Sway browser & accounts: sign in once so the AI can use your accounts', run: (app) => app.showBrowser() },
   { name: 'accounts', desc: 'Same as /browser', run: (app) => app.showBrowser() },

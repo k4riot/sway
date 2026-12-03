@@ -50,9 +50,13 @@ export async function installWorkflow(app, id, { quiet = false } = {}) {
   }
 }
 
+/** New workflows load when pi restarts. Only restart by itself in an empty chat, never mid-conversation
+ *  (a restart redraws the chat and would drop your sign-off cards); otherwise offer it. */
 function reloadWhenIdle(app) {
-  const go = () => { if (app.state.isStreaming) return setTimeout(go, 4000); app.reload({ quiet: true }).then(() => toast('Superpowers and CLI-Anything are ready.', 'success', { timeout: 4000 })); };
-  go();
+  const busy = () => app.state.isStreaming || app.queue?.running || document.querySelector('.signoff:not(.done)');
+  const empty = () => !document.querySelector('#transcript .msg');
+  if (!busy() && empty()) { app.reload({ quiet: true }).then(() => toast('Superpowers and CLI-Anything are ready.', 'success', { timeout: 4000 })); return; }
+  toast('Superpowers and CLI-Anything are installed. They switch on in your next chat.', 'success', { timeout: 12000, actions: [{ label: 'Reload now', run: () => app.reload() }] });
 }
 
 /** On startup: install what's missing (once), and update everything about once a week. */

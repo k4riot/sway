@@ -2,7 +2,10 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Main window and popped-out panels: core events (pi stream, drag-and-drop, panel sync), window controls, and opening the panel windows.",
-  "windows": ["main", "pop-*"],
+  "windows": [
+    "main",
+    "pop-*"
+  ],
   "permissions": [
     "core:default",
     "core:webview:allow-create-webview-window",
@@ -10,6 +13,8 @@
     "core:window:allow-unminimize",
     "core:window:allow-show",
     "core:window:allow-close",
-    "core:window:allow-set-always-on-top"
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-request-user-attention",
+    "notification:default"
   ]
 }
