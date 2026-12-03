@@ -11,6 +11,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { providedElsewhere } from "./pi-tools.ts";
 
 const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
 const HELPER_DIR = join(AGENT_DIR, "sway-pc");
@@ -446,6 +447,7 @@ async function look(ctx: any, note: string, window?: string) {
 export default function piPc(pi: any) {
 	pi.on("session_shutdown", async () => host.stop());
 
+	if (providedElsewhere("computer", "pi-pc.ts")) return;
 	pi.registerTool({
 		name: "computer",
 		label: "Use the PC",

@@ -6,6 +6,14 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.5.1 · 2026-12-03
+
+### Fixed
+- **Extension clash with other web-search extensions.** If you already have an extension that provides
+  `web_search`, `web_fetch`, `browser`, `ask_user` or `computer` (for example `@ollama/pi-web-search`), Sway
+  now uses that one instead of loading its own copy, so pi no longer fails with "Tool … conflicts with
+  pi-tools.ts".
+
 ## 0.5.0 · 2026-12-03
 
 ### ✨ Highlights

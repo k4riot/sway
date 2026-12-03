@@ -443,6 +443,48 @@ async function ask(ctx: any, q: { question: string; header?: string; context?: s
 	return v ?? null;
 }
 
+// ------------------------------------------------------------------ tool name clashes
+// pi refuses to load two extensions that register the same tool name. If you've installed another
+// extension that already has web_search/web_fetch (e.g. @ollama/pi-web-search), Sway uses that one.
+
+const SWAY_EXT = new Set(["pi-app.ts", "pi-brain.ts", "pi-tools.ts", "pi-pc.ts"]);
+
+export function providedElsewhere(tool: string, _self = ""): boolean {
+	const needle = new RegExp(`name:\\s*["'\`]${tool}["'\`]`);
+	const files: string[] = [];
+	const extDir = join(AGENT_DIR, "extensions");
+	try { for (const f of readdirSync(extDir)) if (/\.(ts|js|mjs)$/.test(f) && !SWAY_EXT.has(f)) files.push(join(extDir, f)); } catch {}
+	const nm = join(AGENT_DIR, "npm", "node_modules");
+	const pkgs: string[] = [];
+	try {
+		for (const d of readdirSync(nm)) {
+			if (d.startsWith(".")) continue;
+			if (d.startsWith("@")) { try { for (const s of readdirSync(join(nm, d))) pkgs.push(join(nm, d, s)); } catch {} }
+			else pkgs.push(join(nm, d));
+		}
+	} catch {}
+	for (const dir of pkgs) {
+		let entries: string[] = [];
+		try {
+			const pj = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+			const ext = pj?.pi?.extensions;
+			if (Array.isArray(ext)) entries = ext.map((e: string) => join(dir, e));
+			else if (!pj?.pi && !(pj?.keywords || []).includes("pi-package")) continue; // not a pi package
+		} catch { continue; }
+		if (!entries.length) entries = ["index.ts", "index.js", "src/index.ts", "dist/index.js"].map((e) => join(dir, e));
+		for (const e of entries) {
+			try {
+				if (statSync(e).isDirectory()) { for (const f of readdirSync(e)) if (/\.(ts|js|mjs)$/.test(f)) files.push(join(e, f)); }
+				else files.push(e);
+			} catch {}
+		}
+	}
+	for (const f of files) {
+		try { if (statSync(f).size < 2_000_000 && needle.test(readFileSync(f, "utf8"))) return true; } catch {}
+	}
+	return false;
+}
+
 // ------------------------------------------------------------------ extension
 
 export default function piTools(pi: any) {
@@ -468,7 +510,7 @@ export default function piTools(pi: any) {
 
 	pi.on("session_shutdown", async () => { await browser.close().catch(() => {}); });
 
-	pi.registerTool({
+	if (!providedElsewhere("ask_user")) pi.registerTool({
 		name: "ask_user",
 		label: "Ask you",
 		description: "Ask the user a question in Sway with clickable answers (plus a box to type their own). Use it when a decision is genuinely theirs or you are still blocked after researching. Don't ask what you can find out yourself.",
@@ -497,7 +539,7 @@ export default function piTools(pi: any) {
 		},
 	});
 
-	pi.registerTool({
+	if (!providedElsewhere("web_search")) pi.registerTool({
 		name: "web_search",
 		label: "Web search",
 		description: "Search the web. Use it to check facts, APIs, versions, error messages and docs instead of guessing. Returns titles, links and snippets; open the best ones with web_fetch.",
@@ -521,7 +563,7 @@ export default function piTools(pi: any) {
 		},
 	});
 
-	pi.registerTool({
+	if (!providedElsewhere("web_fetch")) pi.registerTool({
 		name: "web_fetch",
 		label: "Read web page",
 		description: "Read a web page or API URL as text (docs, READMEs, changelogs, JSON). Pages that need JavaScript are opened in the browser automatically.",
@@ -549,7 +591,7 @@ export default function piTools(pi: any) {
 		},
 	});
 
-	pi.registerTool({
+	if (!providedElsewhere("browser")) pi.registerTool({
 		name: "browser",
 		label: "Browser",
 		description:
