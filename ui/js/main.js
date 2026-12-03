@@ -15,6 +15,7 @@ import { PrivateMode, SWITCH_KEY } from './private.js';
 import { openRouting, routingSummary } from './routing.js';
 import { Activity } from './activity.js';
 import { ensureWorkflows } from './workflows.js';
+import { PopoutHost, popButton, startPopout } from './popout.js';
 
 const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
@@ -98,6 +99,7 @@ class App {
       }
       return send(cmd, ...rest);
     };
+    this.popouts = new PopoutHost(this);
     this.pi.onEvent((rec) => this.#onEvent(rec));
     await this.pi.attach();
 
@@ -660,7 +662,10 @@ class App {
     } else {
       order = res?.order?.length ? res.order : rankBest(cands, ctx).slice(0, 1);
     }
-    let self = keyOf(order[0]) === keyOf(brain);
+    // You told the brain which model to use (e.g. when sending work back): that's the pick.
+    const forced = this.#takeForced();
+    if (forced) order = [forced.model];
+    let self = keyOf(order[0]) === keyOf(brain) && !forced;
     // Super simple: the brain answers right here, in about a second (no pi, no tools).
     if (self && cands.length && !images?.length) {
       this.lb.busy = 'answering'; this.live.onBrain('answering this one itself');
@@ -680,7 +685,7 @@ class App {
       order.shift(); self = false;
       if (!order.length) order.push(...rankBest(cands, ctx).slice(0, 1));
     }
-    const why = cfgB.priority === 'quality' && !self ? `most capable available${res?.kind ? ` for ${res.kind}` : ''}${this.insights.rate(order[0]) !== null ? ` · ${Math.round(this.insights.rate(order[0]) * 100)}% success for you` : ''}` : res ? res.why || (self ? 'simple enough to answer here' : 'best fit for the task') : 'brain unavailable · best suited by size and price';
+    const why = forced ? 'your choice' : cfgB.priority === 'quality' && !self ? `most capable available${res?.kind ? ` for ${res.kind}` : ''}${this.insights.rate(order[0]) !== null ? ` · ${Math.round(this.insights.rate(order[0]) * 100)}% success for you` : ''}` : res ? res.why || (self ? 'simple enough to answer here' : 'best fit for the task') : 'brain unavailable · best suited by size and price';
     const rest = (cfgB.priority === 'balanced' ? rankBest : (a, c) => rankQuality(a, c, rate))(cands.filter((m) => !order.includes(m)), ctx);
     // The brain itself (and the unlimited local model) are always the last stop.
     const tail = [brain, (this.modelsCache?.all || []).find((m) => keyOf(m) === LOCAL_FALLBACK)].filter(Boolean);
@@ -835,10 +840,44 @@ class App {
     this.transcript.scrollToEnd?.();
   }
 
+  /** A model you asked for by name ("use opus", "have gemini flash do it", "the local brain"). */
+  #matchModel(text) {
+    const t = ` ${String(text || '').toLowerCase()} `;
+    const brain = this.brainModel();
+    if (brain && /\b(local brain|the brain|brain do it|brain itself|local model)\b/.test(t)) return brain;
+    const pool = [...this.pickerModels().filter((m) => this.allowedModel(m)), ...(brain ? [brain] : [])];
+    const generic = /^(pro|max|mini|nano|flash|lite|preview|latest|chat|model|thinking|instruct|turbo|fast|high|low|medium|beta|exp|and|the|for)$/;
+    let best = null, top = 0;
+    for (const m of pool) {
+      const name = String(m.name || m.id).toLowerCase();
+      const words = name.split(/[^a-z0-9.]+/).filter((w) => w.length >= 3 && !generic.test(w) && !/^\d+(\.\d+)?$/.test(w));
+      let sc = words.filter((w) => new RegExp(`\\b${w.replace(/\./g, '\\.')}\\b`).test(t)).length;
+      if (!sc) continue;
+      if (t.includes(name) || t.includes(String(m.id).toLowerCase())) sc += 5;
+      for (const v of ['mini', 'flash', 'pro', 'max', 'lite', 'nano', 'turbo']) if (name.includes(v) === t.includes(v)) sc += 0.3;
+      const ver = name.match(/\d+(\.\d+)?/)?.[0];
+      if (ver && t.includes(ver)) sc += 1;
+      if (sc > top) { top = sc; best = m; }
+    }
+    return best;
+  }
+
+  #takeForced() {
+    const f = this.forcedModel;
+    this.forcedModel = null;
+    if (!f) return null;
+    const m = (this.modelsCache?.all || []).find((x) => keyOf(x) === f.key) || (keyOf(this.brainModel()) === f.key ? this.brainModel() : null);
+    return m && this.allowedModel(m) ? { model: m, why: f.why } : null;
+  }
+
+  /**
+   * You said No. Your reasons go to the local brain first, not straight back through routing: it asks a
+   * follow-up if needed, and you can say which model should fix it (pick one, or just name it in your answer).
+   */
   async #rejectWork(card, task, answer, model, run) {
     const reason = await questionDialog({
       title: "What's not right?",
-      question: 'What needs to be better? Pick what fits and add details. The more specific, the fewer rounds it takes.',
+      question: 'What needs to be better? Pick what fits and add details. If you want a specific model to fix it, say so (e.g. "use Opus").',
       options: [
         { label: "It isn't finished", description: 'Parts of what I asked for are missing or half done' },
         { label: "It doesn't work", description: 'Errors, crashes, a broken build or wrong behaviour' },
@@ -852,17 +891,42 @@ class App {
     card.classList.add('done', 'rejected');
     card.replaceChildren(h('span.so-ico', '↻'), h('span', `Sent back: ${reason}`));
     this.activity?.log('warn', `You sent it back: ${reason}`);
-    let details = '';
     const brain = this.brainModel();
+    let details = '';
     if (brain) {
-      this.live.onBrain('working out what to ask you');
+      this.live.onBrain('reading why it fell short');
       const q = await brainFollowUp(brain, { task, answer, reason });
       if (q) details = (await questionDialog({ title: 'One more thing', question: q, options: [] })) || '';
+    } else if (reason.length < 40) {
+      details = (await questionDialog({ title: 'Details', question: 'What exactly should change? Examples help (a file, an error message, what you expected).', options: [] })) || '';
     }
-    if (!details && !brain && reason.length < 40) details = (await questionDialog({ title: 'Details', question: 'What exactly should change? Examples help (a file, an error message, what you expected).', options: [] })) || '';
+    // Who fixes it: a model you named, or your pick, or the brain decides.
+    let pick = this.#matchModel(`${reason} ${details}`);
+    if (!pick) {
+      const cur = this.state.model;
+      const others = (brain ? this.brainCandidates({ message: task }) : this.pickerModels()).filter((m) => this.allowedModel(m) && keyOf(m) !== keyOf(cur));
+      const top = rankQuality(others, { message: task }, (m) => this.insights.rate(m)).slice(0, 3);
+      const opts = [
+        { label: brain ? 'Let the brain decide' : 'Keep the normal routing', description: brain ? 'It picks the best model for the fix (recommended)' : 'Same as any other message' },
+        ...(cur ? [{ label: `Same model · ${cur.name || cur.id}`, description: 'Give it another go with your notes' }] : []),
+        ...top.map((m) => ({ label: m.name || m.id, description: this.insights.rate(m) !== null ? `${Math.round(this.insights.rate(m) * 100)}% success for you` : 'Another of your models' })),
+      ];
+      const who = await questionDialog({ title: 'Who should fix it?', question: 'Pick a model for this fix, or type one.', options: opts });
+      if (who == null) return;
+      if (who.startsWith('Same model')) pick = cur;
+      else if (!/^(let the brain decide|keep the normal routing)$/i.test(who)) pick = top.find((m) => (m.name || m.id) === who) || this.#matchModel(who);
+      if (!pick && !/^(let the brain decide|keep the normal routing)$/i.test(who)) toast(`No model matches "${who}"; the brain will choose.`, 'warning');
+    }
+    if (pick) {
+      this.forcedModel = { key: keyOf(pick), why: 'your choice' };
+      this.transcript.routeNote(`Brain: sending it back to ${pick.name || pick.id}`, 'your choice');
+    } else if (brain) {
+      this.transcript.routeNote('Brain: sending it back', 'it picks the model for the fix');
+    }
     const msg = `I reviewed your result and it's not up to my standard yet.\nWhat's wrong: ${reason}${details ? `\nDetails: ${details}` : ''}\nMy original request (this is the goal): "${task}"\nFix this properly and completely. Check the current state first, don't redo what's already good, verify the result for real, and tell me exactly what you changed and verified.`;
     await this.sendPrompt(msg, []);
   }
+
 
   /**
    * Where failover goes once the whole chain is out (quota, credit): your other connected models.
@@ -901,6 +965,13 @@ class App {
     try { models = await this.getModels(false, { all: true }); } catch { return; }
     const ctx = { message, images, contextTokens: this.ctxTokens };
     const brainOn = !!this.brainModel() && !String(message).startsWith('/');
+    if (!brainOn && this.forcedModel) {
+      const f = this.#takeForced();
+      if (f && keyOf(f.model) !== keyOf(this.state.model)) {
+        try { const r = await this.pi.send({ type: 'set_model', provider: f.model.provider, modelId: f.model.id }); this.setModelState(r || f.model); this.transcript.routeNote(`→ ${f.model.name || f.model.id}`, 'your choice'); } catch (e) { toast(e.message, 'error'); }
+      }
+      return;
+    }
     const route = this.effectiveRoute();
     if (!route && !brainOn) return;
     // Auto-cycle: providers set to take turns move to their next usable account for each new prompt.
@@ -1677,9 +1748,15 @@ function firstUserText(messages) {
   return null;
 }
 
-const app = new App();
-window.piApp = app;
-app.init().catch((e) => {
-  console.error(e);
-  document.getElementById('transcript').append(h('div.handoff', h('h2', 'Pi failed to start'), h('p', String(e?.message || e))));
-});
+const popoutName = new URLSearchParams(location.search).get('popout');
+if (popoutName) {
+  // This window is a popped-out panel (Progress, Knowledge graph, Live, Activity), not the app.
+  startPopout(popoutName, { ProgressPanel, LiveView, Activity, GraphView }).catch((e) => console.error(e));
+} else {
+  const app = new App();
+  window.piApp = app;
+  app.init().catch((e) => {
+    console.error(e);
+    document.getElementById('transcript').append(h('div.handoff', h('h2', 'Pi failed to start'), h('p', String(e?.message || e))));
+  });
+}

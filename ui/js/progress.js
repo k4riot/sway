@@ -3,6 +3,7 @@
 
 import { h, ICONS, baseName } from './ui.js';
 import { openLocal, resolvePath, mediaKind } from './render.js';
+import { popButton } from './popout.js';
 
 const FILE_KIND = {
   upload: { label: 'Uploads', icon: '<svg viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5 5 0 0 1-7-7l8.5-8.6a3.5 3.5 0 0 1 5 5L10.3 17.6a2 2 0 0 1-2.8-2.8l8-8"/></svg>' },
@@ -92,7 +93,7 @@ export class ProgressPanel {
     this.badge.textContent = total ? `${done}/${total}` : this.files.size ? String(this.files.size) : '';
     this.badge.hidden = !this.badge.textContent;
 
-    const head = h('div.pp-head', h('span', 'Progress'),
+    const head = h('div.pp-head', h('span', 'Progress'), h('span.spacer'), popButton(this.app, 'progress'),
       h('button.icon-btn', { html: ICONS.x, title: 'Close', 'aria-label': 'Close progress', on: { click: () => this.toggle(false) } }));
     const parts = [head];
 

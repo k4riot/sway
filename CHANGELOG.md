@@ -6,6 +6,18 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 0.7.0 · 2026-12-03
+
+### ✨ Highlights
+- **Pop-out windows.** Progress, Knowledge graph, Live view and Activity each have a pop-out button that
+  moves them into their own window: drag it anywhere, onto any display. They stay live (the main window
+  streams every update), remember their position and size, and the pin keeps one on top of everything.
+  The dock button puts a panel back into Sway.
+- **You steer the fix when you say No.** Your reasons go to the local brain first instead of straight back
+  into routing. Name a model in your answer ("use Opus for this") and the brain sends the fix there; if you
+  don't, a **Who should fix it?** card lets you pick: let the brain decide, the same model again, or one of
+  your other models (with each one's success rate for you), or type one.
+
 ## 0.6.1 · 2026-12-03
 
 ### Fixed

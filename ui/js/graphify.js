@@ -2,6 +2,7 @@
 // Install it, build a graph of the open project (code is parsed locally, no LLM needed),
 // explore it, read its report, ask it questions, and let the agent use it instead of grepping.
 
+import { popButton } from './popout.js';
 import { invoke } from './bridge.js';
 import { h, ICONS, toast, contextMenu } from './ui.js';
 import { renderMarkdown } from './render.js';
@@ -88,7 +89,7 @@ export class GraphView {
     this.el = h('section.brain-view.gx-view', { tabindex: '-1' },
       h('div.bg-bar',
         h('span.bg-title.gx-title', h('span', { html: GRAPH_ICON }), 'Knowledge graph'),
-        this.where, this.search, this.chips, h('span.spacer'), this.stats, this.updateBtn,
+        this.where, this.search, this.chips, h('span.spacer'), this.stats, this.updateBtn, popButton(this.app, 'graph'),
         h('button.icon-btn', { title: 'More', html: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>', on: { click: (e) => this.more(e.currentTarget) } }),
         h('button.icon-btn', { title: 'Close (Esc)', html: ICONS.x, on: { click: () => this.close() } })),
       h('div.bg-main', this.stage, this.panel));

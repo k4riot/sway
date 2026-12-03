@@ -2,6 +2,7 @@
 // matching spot in the chat, copy or export it, and stop the run from it. Open with the header button,
 // Ctrl+Shift+A or /activity.
 import { h, toast, copyText } from './ui.js';
+import { popButton } from './popout.js';
 
 /** Color family for a tool, shared by tool cards and the activity log. */
 export function toolCat(name) {
@@ -61,7 +62,7 @@ export class Activity {
       h('div.act-head',
         h('div.act-title', h('span.act-live'), 'Activity'),
         h('div.act-tools',
-          this.stopBtn,
+          this.stopBtn, popButton(this.app, 'activity'),
           h('button.btn.sm', { title: 'Copy the log', on: { click: () => copyText(this.text()).then(() => toast('Activity copied.', 'success', { timeout: 1500 })) } }, 'Copy'),
           h('button.btn.sm', { title: 'Save the log as a file', on: { click: () => this.export() } }, 'Export'),
           h('button.btn.sm', { title: 'Clear the log', on: { click: () => { this.items = []; this.render(); } } }, 'Clear'),

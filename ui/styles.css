@@ -1541,3 +1541,24 @@ body.activity-open .main, body.activity-open #main { margin-right: 400px; }
 .signoff.done { width: fit-content; padding: 5px 12px; border-radius: 999px; font-size: 12px; color: var(--c-ok); gap: 6px; }
 .signoff.done.rejected { color: var(--c-warn); border-color: color-mix(in srgb, var(--c-warn) 40%, transparent); background: color-mix(in srgb, var(--c-warn) 8%, transparent); }
 .so-ico { font-weight: 700; }
+
+/* ================= pop-out windows ================= */
+.pop-btn { width: 26px; height: 26px; flex: none; }
+.pop-btn svg { width: 15px; height: 15px; }
+body.popout .pop-btn { display: none; }
+#btn-progress.popped, #btn-graph.popped, #btn-live.popped, #btn-activity.popped { color: var(--c-start, var(--accent)); box-shadow: inset 0 -2px 0 currentColor; }
+body.popout { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--bg); }
+.pop-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); flex: none; font-size: 12.5px; -webkit-user-select: none; user-select: none; }
+.pop-title { font-weight: 650; }
+.pop-status { color: var(--muted); font-size: 11.5px; }
+.pop-pin.on { color: var(--c-start, var(--accent)); background: var(--hover); }
+.pop-host { position: relative; flex: 1; min-height: 0; display: flex; }
+.pop-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+body.popout .progress-panel { position: absolute; inset: 0; width: auto; max-height: none; border-radius: 0; border: 0; box-shadow: none; margin: 0; overflow: auto; }
+body.popout .progress-panel .pp-head .icon-btn:last-child { display: none; }
+body.popout .live-view { position: absolute; inset: 0; width: auto; max-width: none; border-radius: 0; margin: 0; overflow: auto; }
+body.popout .live-view .lv-chrome .icon-btn { display: none; }
+body.popout .activity { position: absolute; top: 37px; left: 0; right: 0; bottom: 0; width: auto; border-left: 0; box-shadow: none; }
+body.popout .activity .act-x { display: none; }
+body.popout .brain-view { position: absolute; inset: 0; }
+body.popout .brain-view .bg-bar > .icon-btn:last-child { display: none; }

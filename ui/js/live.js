@@ -2,6 +2,7 @@
 // router makes the quick forks (which model, failover, which account), tools fan out in lanes, and
 // the advisor model reviews at checkpoints. Everything shown comes from real pi / router events.
 
+import { popButton } from './popout.js';
 import { h, ICONS } from './ui.js';
 
 export const LIVE_ICON = '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M12.5 15H17"/></svg>';
@@ -201,7 +202,7 @@ export class LiveView {
       h('div', h('span.b', 'tools '), h('span', `[${activeLanes}/${LANES.length}]`), '  ', h('span.p', 'advisor '), h('span', `[${phase === 'advisor' ? 'advising' : adv ? 'on call' : 'off'}]`), '  ', h('span.g', brain ? 'brain ' : 'router '), h('span', `[${f.total} forks]`)));
 
     this.el.replaceChildren(
-      h('div.lv-chrome', h('i'), h('i'), h('i'), h('span', `~/${cwd} — sway live`), h('button.icon-btn', { title: 'Close', html: ICONS.x, on: { click: () => this.toggle(false) } })),
+      h('div.lv-chrome', h('i'), h('i'), h('i'), h('span', `~/${cwd} — sway live`), popButton(this.app, 'live'), h('button.icon-btn', { title: 'Close', html: ICONS.x, on: { click: () => this.toggle(false) } })),
       h('div.lv-head', h('b', 'SWAY LIVE'), brain ? h('span.g', 'LOCAL BRAIN ROUTES') : null, h('span.o', `${short(lead).toUpperCase()} BUILDS`), h('span.p', adv ? `${short(adv).toUpperCase()} REVIEWS` : 'NO ADVISOR')),
       h('div.lv-legend', h('span.o', '■ lead'), h('span.b', '■ tools'), h('span.g', brain ? '■ brain' : '■ router'), h('span.p', '■ advisor')),
       h('div.lv-grid', advisorCol,
