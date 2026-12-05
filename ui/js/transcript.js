@@ -50,7 +50,7 @@ export class Transcript {
       ['Explain this project', 'Give me a tour of this codebase: structure, entry points and how to build it.'],
       ['Find bugs', 'Look for likely bugs or risky code in this project and list the top issues.'],
       ['Write tests', 'Add tests for the most important untested logic in this project.'],
-      ['Compare options', 'Make a comparison table of the build profiles/configs in this project.'],
+      ['Make it faster', 'Find the slowest parts of this project (startup, builds, hot code paths), measure them, and fix the biggest ones.'],
     ];
     this.el.replaceChildren(h('div.empty-state',
       h('div.big-pi', { html: ICONS.sway }),
@@ -94,6 +94,21 @@ export class Transcript {
 
   addUser(m) {
     const { text, images } = splitContent(m.content);
+    // Sway's own follow-ups (retries, hand-offs, advisor): a compact line you can expand.
+    const sw = /^\[Sway\] /.exec(text || '');
+    if (sw) {
+      const body = text.slice(sw[0].length);
+      const label = /^A check of your work|^A reviewer checked/.test(body) ? 'Sway · sent back to finish it properly'
+        : /^You are taking over/.test(body) ? 'Sway · a stronger model takes over'
+        : /^Another model declined/.test(body) ? 'Sway · another model takes over (the last one declined)'
+        : /previous model (hit|failed)|^Continue with my previous request/.test(body) ? 'Sway · another model takes over (provider error)'
+        : /^ADVISOR/.test(body) ? 'Sway · advisor review'
+        : /^Apply the advisor/.test(body) ? "Sway · applying the advisor's advice"
+        : 'Sway · follow-up';
+      const full = h('pre.ap-prompt', { hidden: true }, body);
+      const line = h('button.ap-line.sw-line', { type: 'button', title: 'Show what Sway sent', on: { click: () => { full.hidden = !full.hidden; } } }, h('span.ap-dot'), label);
+      return this.add(h('div.msg.msg-user.msg-ap', line, full));
+    }
     // Autopilot's own prompts: a compact, expandable line (the interview one still shows your request).
     const ap = /^\[Sway Autopilot\] /.exec(text || '');
     if (ap) {

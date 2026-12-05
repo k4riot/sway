@@ -304,7 +304,7 @@ function updateLesson(id: string, mutate: (fm: Fm, body: string) => string | voi
 		if (!l) return undefined;
 		const fresh = parseNote(readFileSync(l.file, "utf8"));
 		const fm = { ...fresh.fm };
-		const newBody = mutate(fm, fresh.body) ?? fresh.body;
+		const newBody = (mutate(fm, fresh.body) as string | undefined) ?? fresh.body;
 		fm.version = (Number(fm.version) || 1) + 1;
 		fm.updated = nowIso();
 		atomicWrite(l.file, fmString(fm) + newBody);
@@ -386,10 +386,6 @@ function markUsed(ls: Lesson[]) {
 			fm.last_used = nowIso();
 		});
 	}
-}
-
-function link(path: string) {
-	return `[[${path.replace(/\.md$/, "")}]]`;
 }
 
 function ensureHub(dir: string, name: string, kind: string) {

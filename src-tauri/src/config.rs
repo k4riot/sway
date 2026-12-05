@@ -79,6 +79,8 @@ pub struct Settings {
     pub swarm: serde_json::Value,
     /// Snapshot before every message (rewind). Missing means on.
     pub rewind: serde_json::Value,
+    /// Autopilot: { autoPickSec, maxRounds }.
+    pub autopilot: serde_json::Value,
 }
 
 impl Default for Settings {
@@ -124,6 +126,7 @@ impl Default for Settings {
             show_lifecycle: serde_json::Value::Null,
             swarm: serde_json::Value::Null,
             rewind: serde_json::Value::Null,
+            autopilot: serde_json::Value::Null,
         }
     }
 }
@@ -243,4 +246,35 @@ pub fn find_pi(settings: &Settings) -> Option<PathBuf> {
         fallbacks.push(PathBuf::from("/opt/homebrew/bin/pi"));
     }
     fallbacks.into_iter().find(|p| p.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settings;
+
+    /// Every setting the UI saves must survive a save and reload; an unknown key is silently dropped.
+    #[test]
+    fn ui_settings_round_trip() {
+        let json = serde_json::json!({
+            "theme": "light",
+            "autopilot": { "autoPickSec": 30, "maxRounds": 10 },
+            "queue": { "fresh": false },
+            "localBrain": { "on": true },
+            "notifications": { "on": false },
+        });
+        let s: Settings = serde_json::from_value(json).unwrap();
+        let back = serde_json::to_value(&s).unwrap();
+        assert_eq!(back["theme"], "light");
+        assert_eq!(back["autopilot"]["autoPickSec"], 30);
+        assert_eq!(back["autopilot"]["maxRounds"], 10);
+        assert_eq!(back["queue"]["fresh"], false);
+        assert_eq!(back["localBrain"]["on"], true);
+    }
+
+    #[test]
+    fn missing_settings_get_defaults() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.theme, "dark");
+        assert!(s.autopilot.is_null());
+    }
 }

@@ -6,6 +6,46 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
+## 1.0.0 · 2026-12-05
+
+A full test-and-polish pass over the whole app: every screen clicked through and checked at several window sizes,
+the risky code reviewed, and an automated test suite added so these stay fixed.
+
+### Added
+- **Autopilot settings.** Choose how long Autopilot waits before answering its own questions (30 s, 1 min, 3 min, or
+  wait for you), and optionally a number of rounds after which it wraps up by itself (never, by default).
+- **Quality checks without a local model.** Sway's instant checks (claiming a sandbox, skipping an install, hiding
+  tool errors, visual work nobody looked at) now run on every task, even with the local brain off. Work that fails
+  them goes back to the model, at most twice, before you're asked.
+- **A higher bar for every model.** Code must be normally formatted and readable (never crammed onto long lines);
+  the hard cases a field is known for get tested (tall stacks and fast objects in physics, rounding in money,
+  malformed input in parsers, tiny and huge windows in UIs); and features the request implies aren't written off as
+  "limitations".
+- **Automated tests.** 29 tests for routing, the quality check, Autopilot and output handling, plus Rust tests that
+  every setting survives a restart. CI runs them and type-checks the pi extensions on every change.
+
+### Fixed
+- **Pressing Esc to close a panel stopped the running task.** Esc now closes the open panel or drawer first, and only
+  stops a task when there's nothing left to close.
+- **The quality check sent good work back.** Mentioning containers, cross-compiling or that "X is not installed" (as
+  part of the feature) counted as a failure, and words like "style", "design" or "app" demanded a screenshot for
+  non-visual work. Each rule now matches only what it's meant to catch. It also used to miss "sandboxed".
+- **Progress and Live panels covered the answer.** They now share one slot (opening one closes the other), the chat
+  and the chat box move aside to make room when the window is wide enough, and Esc closes them.
+- **Small windows.** Panels ran off the left edge and the sidebar squeezed the chat to a sliver. Below 760 px the
+  sidebar now slides over the chat when opened and closes after you pick something; panels fit the width.
+- **Autopilot settings were lost on restart** (the settings file dropped them). They're now saved.
+- **Sway's own follow-up prompts** (retries, hand-offs, advisor) appeared as if you'd typed them. They're now a
+  compact line you can expand.
+- **Sign-off card:** the Yes and No buttons no longer split onto separate lines in a narrow chat.
+- **Queue:** "Queued" notifications no longer cover the drawer's task box, and notifications sit beside an open
+  drawer instead of over it.
+- **Session tree** previews show plain text instead of raw Markdown tables and symbols.
+- **Knowledge graph:** the community chips in the header can be scrolled instead of being cut off.
+- **Empty chat:** the suggestions sit in a tidy 2 × 2 grid ("Make it faster" replaces "Compare options").
+- **Route notes** keep their label on one line instead of wrapping word by word.
+- Removed dead code in the account screen and two unused variables.
+
 ## 0.9.0 · 2026-12-03
 
 ### Added

@@ -117,6 +117,12 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
     switch (cmd.type) {
       case 'get_state': return ok({ model: current, thinkingLevel: thinking, isStreaming: false, isCompacting: false, steeringMode: 'one-at-a-time', followUpMode: 'one-at-a-time', sessionFile: `${cwd}\\.pi\\s.jsonl`, sessionId: 'abc123', autoCompactionEnabled: true, messageCount: messages.length, pendingMessageCount: 0 });
       case 'get_messages': return ok({ messages });
+      case 'get_tree': {
+        // A linear chain of the chat's messages, like pi's tree for a session that hasn't branched.
+        let root = null, at = null;
+        messages.forEach((m, i) => { const n = { entry: { type: 'message', id: 'e' + i, parentId: i ? 'e' + (i - 1) : null, message: m }, children: [] }; if (at) at.children.push(n); else root = n; at = n; });
+        return ok({ tree: root ? [root] : [], leafId: messages.length ? 'e' + (messages.length - 1) : null });
+      }
       case 'get_commands': return ok({ commands: [{ name: 'review', description: 'Review the current diff', source: 'extension', sourceInfo: { scope: 'user' } }, { name: 'fix-tests', description: 'Fix failing tests', source: 'prompt', sourceInfo: { scope: 'project' } }, { name: 'skill:pdf', description: 'Work with PDFs', source: 'skill', sourceInfo: { scope: 'user' } }] });
       case 'get_available_models': return ok({ models: MODELS });
       case 'set_model': { current = MODELS.find((m) => m.provider === cmd.provider && m.id === cmd.modelId) || current; return ok(current); }
@@ -259,7 +265,7 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'get_launch': {
           const base = { theme: 'dark', videoFrames: 6, showThinking: true, expandTools: false, fontSize: 14, sidebarOpen: true, preferWindowsTerminal: true, piArgs: [], piPath: '' };
           const saved = mp.settings();
-          return { launch: { cwd, session: null, resumeLatest: false }, private: mp.status(), settings: { ...base, ...saved }, piPath: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\pi.cmd', home: 'C:\\Users\\dev', platform: 'windows', version: '0.1.0', sessionsDir: 'C:\\Users\\dev\\.pi\\agent\\sessions', agentDir: 'C:\\Users\\dev\\.pi\\agent' };
+          return { launch: { cwd, session: null, resumeLatest: false }, private: mp.status(), settings: { ...base, ...saved }, piPath: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\pi.cmd', home: 'C:\\Users\\dev', platform: 'windows', version: '1.0.0', sessionsDir: 'C:\\Users\\dev\\.pi\\agent\\sessions', agentDir: 'C:\\Users\\dev\\.pi\\agent' };
         }
         // Private mode (PIN in localStorage, active flag in sessionStorage so it survives the reload).
         case 'private_status': return mp.status();
@@ -391,12 +397,12 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'graphify_install': return null;
         case 'graphify_build': await new Promise((r) => setTimeout(r, 900)); localStorage.setItem('mock.graphify', 'built'); return 'Code graph updated. 144 nodes, 330 edges, 6 communities.';
         case 'graphify_graph': {
-          const g = await (await fetch('/__graph.json')).json();
+          const g = await fetch('/__graph.json').then((r) => (r.ok ? r.json() : Promise.reject())).catch(() => sampleGraph());
           const id = (x) => (typeof x === 'string' ? x : JSON.stringify(x));
           return { nodes: g.nodes.map((n) => ({ id: id(n.id), label: n.label || '', type: n.file_type || '', file: n.source_file || '', loc: n.source_location || '', community: n.community ?? null })),
             links: (g.links || g.edges).map((l) => ({ s: id(l.source), t: id(l.target), r: l.relation || '', c: l.confidence || '' })) };
         }
-        case 'graphify_report': return (await fetch('/__report.md')).text();
+        case 'graphify_report': return fetch('/__report.md').then((r) => (r.ok ? r.text() : Promise.reject())).catch(() => '# Graph report\n\n6 communities. Core: `Runtime`, `Residency`, `Renderer`.');
         case 'graphify_ask': await new Promise((r) => setTimeout(r, 500)); return args.kind === 'path'
           ? `Shortest path (3 hops):\n  ${args.args[0]} --uses--> BaseClient --contains--> Response --references--> ${args.args[1]}`
           : args.kind === 'explain' ? `${args.args[0]} (code, client.py:L612)\nCommunity: Client & transports\n26 connections: inherits BaseClient; uses Request, Response, Timeout, HTTPTransport…` 
@@ -466,4 +472,25 @@ function mockGraph() {
 function mockNote(id) {
   if (id.startsWith('Lessons/')) return `---\nid: ${id.split('/')[1]}\ntype: lesson\nstatus: active\nscope: collective\nscore: 3\nhelpful: 2\nuses: 5\nproject: runtime\nagent: kimi-k3.1-pro\nversion: 3\n---\n# Align numeric table columns\n\n## What went wrong\nNumbers were left aligned and hard to compare.\n\n## How it was improved\nRight-aligned numeric columns; kept the label column left.\n\n## Rule for next time\n> For comparison tables right-align numeric columns and keep the first column left\n\n## Links\n- Project: [[Projects/runtime]]\n- Domain: [[Domains/tables]]\n- Hub: [[VAULT-INDEX]]\n`;
   return `# ${id.split('/').pop()}\n\nHub: [[VAULT-INDEX]]\n`;
+}
+
+// A self-contained sample code graph (6 communities) for the mock knowledge-graph view.
+function sampleGraph() {
+  const groups = [['Runtime', 'runtime.rs'], ['Residency', 'residency.rs'], ['Renderer', 'renderer.rs'], ['Shaders', 'shaders.rs'], ['Input', 'input.rs'], ['Config', 'config.rs']];
+  const nodes = [], links = [];
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  groups.forEach(([name, file], c) => {
+    nodes.push({ id: name, label: name, file_type: 'code', source_file: `src/${file}`, community: c });
+    for (let i = 0; i < 22; i++) {
+      const id = `${name}::fn_${i}`;
+      nodes.push({ id, label: `${name.toLowerCase()}_${['init', 'load', 'tick', 'flush', 'evict', 'bind', 'draw', 'parse', 'apply', 'reset', 'poll'][i % 11]}${i > 10 ? '_' + i : ''}()`, file_type: 'code', source_file: `src/${file}`, source_location: `L${10 + i * 7}`, community: c });
+      links.push({ source: name, target: id, relation: 'contains', confidence: 'EXTRACTED' });
+      if (i && rnd() < 0.5) links.push({ source: id, target: `${name}::fn_${Math.floor(rnd() * i)}`, relation: 'calls', confidence: 'EXTRACTED' });
+    }
+  });
+  for (let i = 0; i < 40; i++) {
+    const a = groups[Math.floor(rnd() * 6)][0], b = groups[Math.floor(rnd() * 6)][0];
+    links.push({ source: `${a}::fn_${Math.floor(rnd() * 22)}`, target: `${b}::fn_${Math.floor(rnd() * 22)}`, relation: 'calls', confidence: 'INFERRED' });
+  }
+  return { nodes, links };
 }

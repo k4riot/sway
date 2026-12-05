@@ -235,7 +235,9 @@ export async function showTree(app) {
       const m = e.message || {};
       const text = typeof m.content === 'string' ? m.content
         : (m.content || []).map((c) => c.type === 'text' ? c.text : c.type === 'toolCall' ? `⚙ ${c.name}` : c.type === 'thinking' ? '' : `[${c.type}]`).filter(Boolean).join(' ');
-      return { role: m.role === 'toolResult' ? 'tool' : m.role, text: m.role === 'toolResult' ? `${m.toolName} result` : text };
+      // A one-line preview: no markdown syntax (tables, headings, emphasis, code fences).
+      const plain = String(text).replace(/```[\s\S]*?```/g, ' [code] ').replace(/^\s*\|?[-:| ]{3,}\|?\s*$/gm, ' ').replace(/[|#*_`>]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return { role: m.role === 'toolResult' ? 'tool' : m.role, text: m.role === 'toolResult' ? `${m.toolName} result` : plain };
     }
     if (e.type === 'compaction') return { role: 'compact', text: 'Context compacted' };
     if (e.type === 'branch_summary') return { role: 'branch', text: 'Branch summary' };
@@ -425,6 +427,10 @@ export function openSettings(app) {
       h('div.row', sw(mset.on !== false, (v) => { s.memory = { ...mset, on: v }; }), h('button.btn.sm', { on: { click: () => { m.close(); app.showMemory(); } } }, 'Open…'))),
     row('Queue: fresh chat per task', null, sw(qset.fresh !== false, (v) => { s.queue = { ...(s.queue || qset), fresh: v }; })),
     row("Queue: don't wait for my sign-off", 'Move on when the brain passes the work; review later', sw(qset.unattended === true, (v) => { s.queue = { ...(s.queue || qset), unattended: v }; })),
+    row('Autopilot: answer its own questions after', 'While Autopilot works alone, a question it asks picks the recommended answer after this long',
+      seg([[30, '30 s'], [60, '1 min'], [180, '3 min'], [0, 'Wait for me']], Number((s.autopilot || {}).autoPickSec ?? 60), (v) => { s.autopilot = { ...(s.autopilot || {}), autoPickSec: v }; })),
+    row('Autopilot: stop after', 'Improvement rounds before it wraps up on its own (it never stops by itself unless you set a limit)',
+      seg([[0, 'Never'], [5, '5 rounds'], [10, '10'], [25, '25']], Number((s.autopilot || {}).maxRounds ?? 0), (v) => { s.autopilot = { ...(s.autopilot || {}), maxRounds: v }; })),
     row('Self-test & setup', 'Check every part of Sway on this PC, or walk through setup again',
       h('div.row', h('button.btn.sm', { on: { click: () => { m.close(); runDoctor(app); } } }, 'Run self-test'), h('button.btn.sm', { on: { click: () => { m.close(); openSetup(app); } } }, 'Setup…'), h('button.btn.sm', { on: { click: () => app.checkUpdate(true) } }, 'Check for updates'))),
   );

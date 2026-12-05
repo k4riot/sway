@@ -586,16 +586,7 @@ export function manageAccounts(app, { provider, name, kind }) {
         addBox.replaceChildren(...keyAdder('Add another API key'));
         return;
       }
-      if (false) {
-        const label = h('input', { type: 'text', placeholder: 'Name (optional)', spellcheck: 'false', style: { maxWidth: '150px' } });
-        const key = h('input', { type: 'password', placeholder: 'Paste another API key', spellcheck: 'false', autocomplete: 'off' });
-        const add = h('button.btn.sm.primary', { on: { click: async () => {
-          if (!key.value.trim()) { key.focus(); return; }
-          try { await invoke('accounts_add_key', { provider, label: label.value, key: key.value }); toast('Account added.', 'success'); render(); } catch (e) { toast(String(e), 'error'); }
-        } } }, 'Add account');
-        key.addEventListener('keydown', (e) => { if (e.key === 'Enter') add.click(); });
-        addBox.replaceChildren(h('div.ac-add-title', 'Add another account'), h('div.cx-row', label, key, add));
-      } else if (!waiting) {
+      if (!waiting) {
         addBox.replaceChildren(h('div.ac-add-title', 'Add another account'),
           h('p.ac-help', 'Sign in with a different account in the terminal window that opens. Your current account stays saved here.'),
           h('button.btn.sm.primary', { on: { click: async () => {

@@ -42,7 +42,8 @@ export class TaskQueue {
     if (!text) return;
     this.items.push({ id: uid(), text, status: 'waiting', added: Date.now() });
     this.save();
-    toast(`Queued (${this.items.filter((i) => i.status === 'waiting').length} waiting).`, 'success', { timeout: 1800, actions: this.running ? [] : [{ label: 'Start', run: () => this.start() }] });
+    // The open drawer already shows the new task; a toast would only cover the input.
+    if (!this.open) toast(`Queued (${this.items.filter((i) => i.status === 'waiting').length} waiting).`, 'success', { timeout: 1800, actions: this.running ? [] : [{ label: 'Start', run: () => this.start() }] });
   }
 
   start() {

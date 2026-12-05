@@ -24,7 +24,7 @@ const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0,
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
-import { brainPick, brainFollowUp, brainReview, brainAnswer, BRAIN_DEFAULT } from './localbrain.js';
+import { brainPick, brainFollowUp, brainReview, brainAnswer, BRAIN_DEFAULT, hardChecks } from './localbrain.js';
 import { Swarm } from './swarm.js';
 import { Rewind } from './rewind.js';
 import { Insights } from './insights.js';
@@ -33,6 +33,9 @@ import { GraphView } from './graphify.js';
 import { LiveView } from './live.js';
 import { Autopilot } from './autopilot.js';
 import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, rankQuality, retryAfterMs, isFree } from './router.js';
+// Sway's own follow-up prompts (retries, hand-offs, advisor) carry this tag so the chat shows them as a compact
+// line instead of as if you'd typed them.
+const SWAY_NOTE = '[Sway] ';
 
 class App {
   constructor() {
@@ -551,7 +554,7 @@ class App {
       a.phase = 'apply';
       this.live.onAdvisor('advice sent, back to lead');
       this.transcript.routeNote(`Back to ${this.state.model?.name || 'the lead'}`, 'applying the advisor\'s advice', 'info');
-      try { await this.pi.send({ type: 'prompt', message: `Apply the advisor's advice above (from ${advModel?.name || 'the advisor'}). Make the fixes, then verify them (run the relevant tests or checks). Don't ask me first.` }); } catch (e) { toast(e.message, 'error'); a.phase = null; return false; }
+      try { await this.pi.send({ type: 'prompt', message: SWAY_NOTE + `Apply the advisor's advice above (from ${advModel?.name || 'the advisor'}). Make the fixes, then verify them (run the relevant tests or checks). Don't ask me first.` }); } catch (e) { toast(e.message, 'error'); a.phase = null; return false; }
       return true;
     }
     if (a.phase === 'apply') { a.phase = null; this.live.render(); return false; }
@@ -571,7 +574,7 @@ class App {
     const message = reason === 'done'
       ? 'ADVISOR REVIEW. You are now the advisor for this session; another model (the lead) did the work above. Review the changes made for my last request: read the relevant files and run read-only checks such as `git diff` or the tests if useful. Do NOT edit files or run commands that change anything. If the work is correct and complete, reply with "SIGN-OFF" and one line saying why. Otherwise reply with a short numbered list of the concrete fixes the lead must make.'
       : `ADVISOR. You are now the advisor for this session; the lead model hit the same error twice:\n\n${a.run.repeat}\n\nDiagnose the root cause from the conversation and the code (read-only: do NOT edit files). Reply with precise advice the lead can apply: what is wrong and exactly what to change.`;
-    try { await this.pi.send({ type: 'prompt', message }); } catch (e) { toast(e.message, 'error'); await this.#advisorRestoreLead(); a.phase = null; return false; }
+    try { await this.pi.send({ type: 'prompt', message: SWAY_NOTE + message }); } catch (e) { toast(e.message, 'error'); await this.#advisorRestoreLead(); a.phase = null; return false; }
     return true;
   }
 
@@ -604,7 +607,7 @@ class App {
     if (this.lengthCompacted) { this.transcript.notice('warn', '<b>The model keeps running out of room.</b> Its context window is too small for this task. Add another model, or start a new chat.', [{ label: 'Add a provider', run: () => this.connect.show() }]); return; }
     this.lengthCompacted = true;
     try { await this.pi.send({ type: 'compact' }); } catch { /* still try to continue */ }
-    try { await this.pi.send({ type: 'prompt', message: 'Continue with my previous request from where you stopped.' }); } catch (e) { toast(e.message, 'error'); }
+    try { await this.pi.send({ type: 'prompt', message: SWAY_NOTE + 'Continue with my previous request from where you stopped.' }); } catch (e) { toast(e.message, 'error'); }
   }
 
   async #advisorRestoreLead() {
@@ -762,8 +765,20 @@ class App {
     const rec = (ok) => run?.brain && this.insights.record(this.state.model, { ok, kind: run.kind, tokens, ms: Date.now() - (run.startedAt || Date.now()) });
     const answer = (this.lastAssistant?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
     if (!run?.brain || !brain || !cfg.review || this.advisor.phase) {
-      if (run?.brain && !this.advisor.phase) rec(true);
-      if (!this.advisor.phase) this.#askSignoff(answer);
+      if (this.advisor.phase) return;
+      // No local brain to review it, but Sway's instant checks still run (they need no model): work that
+      // claims a sandbox, skipped an install, hid tool errors or was never looked at goes back, twice at most.
+      const ar0 = this.advisor.run;
+      const hard = hardChecks({ task: run?.ctx?.message || this.lastPrompt?.message, answer, toolErrors: [...ar0.errs.values()].reduce((x, y) => x + y, 0), edits: ar0.edits, tools: this.runTools || [], strict: cfg.strict });
+      if (hard && (this.hardRedos || 0) < 2 && !this.state.isStreaming) {
+        this.hardRedos = (this.hardRedos || 0) + 1;
+        this.transcript.routeNote('Not done yet → keeps going', hard.why, 'warn');
+        const task = String(run?.ctx?.message || this.lastPrompt?.message || '').slice(0, 1500);
+        try { await this.pi.send({ type: 'prompt', message: SWAY_NOTE + `A check of your work found a problem: ${hard.why}\nMy original request (the goal): "${task}"\nFix it properly, verify for real, and tell me exactly what you verified.` }); } catch (e) { toast(e.message, 'error'); this.#askSignoff(answer); }
+        return;
+      }
+      if (run?.brain) rec(!hard);
+      this.#askSignoff(answer, !!hard);
       return;
     }
     const ar = this.advisor.run;
@@ -813,7 +828,7 @@ class App {
       run.same[cur] = sameTries + 1;
       this.lb.redos++;
       this.transcript.routeNote(`Brain: not done yet → ${curName} keeps going`, verdict.why, 'warn');
-      try { await this.pi.send({ type: 'prompt', message: `A reviewer checked your work against my request and it isn't finished or up to standard yet: ${verdict.why}\n${handoff}\nMy original request (this is the goal, not just the last step): "${task}"\nFinish all of it properly (no partial or placeholder work), then verify it for real (build, run the tests or check the output) and tell me exactly what you verified.` }); } catch (e) { toast(e.message, 'error'); }
+      try { await this.pi.send({ type: 'prompt', message: SWAY_NOTE + `A reviewer checked your work against my request and it isn't finished or up to standard yet: ${verdict.why}\n${handoff}\nMy original request (this is the goal, not just the last step): "${task}"\nFinish all of it properly (no partial or placeholder work), then verify it for real (build, run the tests or check the output) and tell me exactly what you verified.` }); } catch (e) { toast(e.message, 'error'); }
       return;
     }
     // 2) Persistently poor: the next most capable model takes over, with a handoff of what's done and what's left.
@@ -835,7 +850,7 @@ class App {
       this.setModelState(r || next);
     } catch (e) { this.transcript.notice('err', `<b>Couldn't switch to ${esc(next.name || next.id)}:</b> ${esc(e.message)}`); return; }
     this.transcript.routeNote(self ? `Brain: taking over the work itself` : `Brain: ${curName} keeps falling short → ${next.name || next.id} takes over`, verdict.why, 'warn');
-    try { await this.pi.send({ type: 'prompt', message: `You are taking over my request from another model whose work a reviewer found isn't finished or up to standard: ${verdict.why}\n${handoff}\nMy original request (this is the goal): "${task}"\nCheck the current state of the files first, keep what is good, then finish everything that's left properly. Verify it for real (build, run the tests or check the output) and tell me exactly what you verified.` }); } catch (e) { toast(e.message, 'error'); }
+    try { await this.pi.send({ type: 'prompt', message: SWAY_NOTE + `You are taking over my request from another model whose work a reviewer found isn't finished or up to standard: ${verdict.why}\n${handoff}\nMy original request (this is the goal): "${task}"\nCheck the current state of the files first, keep what is good, then finish everything that's left properly. Verify it for real (build, run the tests or check the output) and tell me exactly what you verified.` }); } catch (e) { toast(e.message, 'error'); }
   }
 
   /** What's done and what's left, for a retry or for the next model. */
@@ -876,7 +891,7 @@ class App {
     const no = h('button.btn.sm.so-no', { on: { click: () => this.#rejectWork(card, task, answer, model, run) } }, 'No');
     const card = h('div.signoff' + (warn ? '.warn' : ''),
       h('span.so-q', warn ? 'This may not be finished. Is it good enough?' : 'Is this done to your standard?'),
-      h('span.so-sub', 'Your answer finishes the task or sends it back.'), yes, no);
+      h('span.so-sub', 'Your answer finishes the task or sends it back.'), h('span.so-actions', yes, no));
     card.dataset.q = this.queue?.current?.id || '';
     this.signoffEl = this.transcript.add(card);
     this.queue?.event(warn ? 'gaveup' : 'signoff', warn ? 'still not up to standard after every attempt' : '');
@@ -1144,7 +1159,7 @@ class App {
           run.triedAccounts.add(spare.id);
           const back = this.router.cooldownLeft(`acct:${provider}:${active.id}`);
           this.transcript.routeNote(`${active.label} hit a limit → switched to ${label}`, `same model (${failedName}) · ${active.label} back ${this.#whenBack(back)}`, 'warn');
-          try { await this.pi.send({ type: 'prompt', message: 'Continue with my previous request. (The request failed on a provider limit and has been retried on another account; pick up exactly where you stopped.)' }); } catch (e) { toast(e.message, 'error'); }
+          try { await this.pi.send({ type: 'prompt', message: SWAY_NOTE + 'Continue with my previous request. (The request failed on a provider limit and has been retried on another account; pick up exactly where you stopped.)' }); } catch (e) { toast(e.message, 'error'); }
           return;
         }
       } else if (active) {
@@ -1187,7 +1202,7 @@ class App {
       : didWork
         ? `Continue with my request. The previous model hit a provider error partway through, so you're taking over: check what's already been done (files, tool results above), keep what's good, and finish the rest.${task ? `\nMy request: "${task}"` : ''}`
         : `The previous model failed before doing any work (provider error), so nothing has been done yet. Start my request from the beginning:${task ? `\n\n${task}` : ' it is the last message I sent above.'}`;
-    try { await this.pi.send({ type: 'prompt', message }); } catch (e) { toast(e.message, 'error'); }
+    try { await this.pi.send({ type: 'prompt', message: SWAY_NOTE + message }); } catch (e) { toast(e.message, 'error'); }
   }
 
   setThinkingState(level) {
@@ -1405,7 +1420,7 @@ class App {
           try { q = JSON.parse(String(req.title).slice(10)); } catch {}
           this.live?.onBrain?.('waiting for your answer');
           this.notify?.send('question', `Sway · ${q.header || 'Question'}`, q.question);
-          const v = await questionDialog({ title: q.header || 'Sway needs your input', question: q.question, context: q.context, options: q.options || [], multi: !!q.multi, autoPick: this.autopilot?.unattended ? { ms: 60e3 } : undefined });
+          const v = await questionDialog({ title: q.header || 'Sway needs your input', question: q.question, context: q.context, options: q.options || [], multi: !!q.multi, autoPick: this.autopilot?.unattended && this.autopilot.autoPickMs ? { ms: this.autopilot.autoPickMs } : undefined });
           reply(v == null ? { cancelled: true } : { value: v });
           break;
         }
@@ -1494,6 +1509,7 @@ class App {
     if (images?.length) cmd.images = images;
     if (this.state.isStreaming) cmd.streamingBehavior = mode === 'followUp' ? 'followUp' : 'steer';
     this.lastPrompt = { message, images };
+    this.hardRedos = 0;
     try {
       const r = await this.pi.send(cmd);
       if (r?.disposition === 'handled') { this.loadCommands(); this.refreshState(); }
@@ -1733,7 +1749,8 @@ class App {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.setProperty('--fs', `${s.fontSize || 14}px`);
     document.body.classList.toggle('hide-thinking', s.showThinking === false);
-    document.body.classList.toggle('sb-hidden', s.sidebarOpen === false);
+    // In a narrow window the sidebar starts hidden (it slides over the chat when opened); that isn't saved.
+    document.body.classList.toggle('sb-hidden', s.sidebarOpen === false || (this.narrow?.matches && !this.sbPeek));
     this.transcript?.setExpandAll(!!s.expandTools);
   }
 
@@ -1779,8 +1796,18 @@ class App {
     on('model-chip', () => pickModel(this));
     on('thinking-chip', () => pickThinking(this));
     on('session-title', () => this.#rename());
-    on('sb-collapse', () => this.updateSettings({ sidebarOpen: false }));
-    on('sb-open', () => this.updateSettings({ sidebarOpen: true }));
+    // Narrow window: the sidebar opens over the chat just for now (sbPeek) and closes again after a pick.
+    this.narrow = matchMedia('(max-width: 760px)');
+    this.narrow.addEventListener('change', () => { this.sbPeek = false; this.applySettings(this.settings); });
+    const peek = (v) => { this.sbPeek = v; this.applySettings(this.settings); };
+    on('sb-collapse', () => (this.narrow.matches ? peek(false) : this.updateSettings({ sidebarOpen: false })));
+    on('sb-open', () => (this.narrow.matches ? peek(true) : this.updateSettings({ sidebarOpen: true })));
+    document.getElementById('sidebar')?.addEventListener('click', (e) => {
+      if (this.narrow.matches && this.sbPeek && e.target.closest('.sl-item, #btn-new, #btn-folder, .sb-bottom button')) setTimeout(() => peek(false), 0);
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (this.narrow.matches && this.sbPeek && !e.target.closest('#sidebar, #sb-open')) peek(false);
+    });
     matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (this.settings.theme === 'system') this.applySettings(this.settings); });
   }
 
@@ -1816,7 +1843,15 @@ class App {
       if (mod && e.shiftKey && k === 'l' && this.isPrivate) return run(() => this.private.lock());
       if (mod && e.key === ',') return run(() => openSettings(this));
       if (mod && e.key === 'End') return run(() => this.transcript.scrollToEnd(true));
-      if (e.key === 'Escape' && this.state.isStreaming && document.activeElement !== this.composer.input) return run(() => this.abort());
+      if (e.key === 'Escape') {
+        // A drawer (Activity, Queue) already used this Esc: don't also stop the run.
+        if (e.defaultPrevented || e.target.closest?.('textarea, input, select')) return;
+        // Close the floating panel first; Esc only stops a run when there's nothing left to close.
+        if (this.live?.open) return run(() => this.live.toggle(false));
+        if (this.progress?.isOpen) return run(() => this.progress.toggle());
+        if (this.state.isStreaming) return run(() => this.abort());
+        return;
+      }
       // Type anywhere to focus the composer.
       if (!mod && !e.altKey && e.key.length === 1 && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) {
         this.composer.focus();

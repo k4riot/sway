@@ -193,7 +193,7 @@ body.sb-hidden #sb-open { display: inline-flex; }
 .chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
 
 /* Transcript --------------------------------------------------------------- */
-#transcript-wrap { flex: 1; min-height: 0; position: relative; }
+#transcript-wrap { flex: 1; min-height: 0; position: relative; container: tw / inline-size; }
 #transcript { height: 100%; overflow-y: auto; padding: 28px 24px 40px; scroll-behavior: auto; }
 #transcript > * { max-width: var(--content-w); margin-left: auto; margin-right: auto; }
 .jump {
@@ -212,7 +212,8 @@ body.sb-hidden #sb-open { display: inline-flex; }
 html[data-private] .empty-state .big-pi { background: linear-gradient(180deg, rgba(255, 255, 255, .14), transparent 55%), linear-gradient(140deg, #ef4444, #7f1d1d); }
 .empty-state h1 { color: var(--text); font-size: 22px; font-weight: 600; margin: 0 0 6px; }
 .empty-state p { margin: 0 0 22px; }
-.starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; max-width: 640px; margin: 0 auto; text-align: left; }
+.starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-width: 600px; margin: 0 auto; text-align: left; }
+@container tw (max-width: 480px) { .starters { grid-template-columns: 1fr; } }
 .starter {
   padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-elev); color: var(--text-2); font-size: 13px;
 }
@@ -587,6 +588,8 @@ mark { background: none; color: var(--text); font-weight: 700; text-decoration: 
 
 /* Toasts --------------------------------------------------------------------- */
 #toasts { position: fixed; right: 18px; bottom: 40px; display: flex; flex-direction: column; gap: 8px; z-index: 200; max-width: 420px; }
+/* With a side drawer open, toasts sit beside it instead of over its input. */
+body:has(aside.activity:not([hidden])) #toasts { right: calc(var(--drawer) + 16px); }
 .toast {
   display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border-strong);
   box-shadow: var(--shadow); font-size: 13px; animation: pop .18s var(--ease);
@@ -720,9 +723,11 @@ mark { background: none; color: var(--text); font-weight: 700; text-decoration: 
 .order-row .icon-btn { width: 26px; height: 26px; }
 .order-row .icon-btn svg { width: 14px; height: 14px; }
 .order-n { width: 20px; text-align: center; font: 12px var(--font-mono); color: var(--faint); flex: none; }
-.route-note { display: flex; align-items: center; gap: 8px; margin: -8px auto 14px; font-size: 12px; color: var(--muted); }
-.route-note svg { width: 14px; height: 14px; color: #e07a4f; }
-.route-note .rn-text { color: var(--text-2); }
+.route-note { display: flex; align-items: flex-start; gap: 8px; margin: -8px auto 14px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.route-note svg { width: 14px; height: 14px; color: #e07a4f; flex: none; margin-top: 2px; }
+.route-note .rn-text { color: var(--text-2); flex: none; white-space: nowrap; }
+.route-note .rn-reason { flex: 1; min-width: 0; }
+.sw-line .ap-dot { background: linear-gradient(135deg, #e07a4f, #f0a36f); }
 .route-note .rn-reason::before { content: "· "; }
 .route-note.warn .rn-text { color: var(--warn); }
 @media (max-width: 900px) { .route-grid { grid-template-columns: 1fr; } }
@@ -1194,7 +1199,8 @@ html[data-private] .cx-logo { background: linear-gradient(180deg, rgba(255, 255,
 .gx-where:empty { display: none; }
 .gx-view .bg-bar { flex-wrap: nowrap; }
 .gx-view .bg-bar > * { flex-shrink: 0; }
-.gx-view .bg-bar > .gx-chips { flex: 0 1 auto; min-width: 0; overflow: hidden; flex-wrap: nowrap; mask-image: linear-gradient(90deg, #000 85%, transparent); }
+.gx-view .bg-bar > .gx-chips { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; flex-wrap: nowrap; padding-right: 18px; mask-image: linear-gradient(90deg, #000 85%, transparent); }
+.gx-view .bg-bar > .gx-chips::-webkit-scrollbar { display: none; }
 .gx-view .bg-bar > .spacer { flex: 1 1 0; }
 .gx-view .bg-bar > .bg-stats { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gx-chips .bg-chip { white-space: nowrap; }
@@ -1284,7 +1290,6 @@ html[data-private] .cx-logo { background: linear-gradient(180deg, rgba(255, 255,
 .cx-rec-model .cx-sub { margin-top: 4px; line-height: 1.5; }
 
 /* Live view (terminal-style agent map) ----------------------------------------- */
-#transcript-wrap.live-on #transcript { margin-right: 476px; }
 .live-view {
   --lv-o: #f59e6b; --lv-b: #7aa7ff; --lv-g: #5fd19a; --lv-p: #c59cff; --lv-dim: #7b8494; --lv-line: #2b3240;
   position: absolute; top: 10px; right: 12px; bottom: 10px; width: 456px; z-index: 18; overflow-y: auto;
@@ -1358,8 +1363,17 @@ html[data-private] .cx-logo { background: linear-gradient(180deg, rgba(255, 255,
 .lv-log-line.k-tool .w { color: var(--lv-b); } .lv-log-line.k-fork .w { color: var(--lv-g); } .lv-log-line.k-adv .w { color: var(--lv-p); }
 .lv-log-line.k-err .w, .lv-log-line.k-err .x { color: #ff7b7b; } .lv-log-line.k-warn .w { color: #f5c06b; }
 .lv-status { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--lv-line); color: #c8cdda; font-size: 10.5px; }
-@media (max-width: 1250px) { #transcript-wrap.live-on #transcript { margin-right: 0; } .live-view { box-shadow: 0 10px 40px rgba(0,0,0,.5); } }
-#transcript-wrap.live-on .progress-panel { right: 484px; }
+/* The right-side panels (Progress, Live) never cover the chat when there's room for both: the chat shifts left.
+   When there isn't, they float over it; in a narrow window they span the chat instead of running off-screen. */
+@container tw (min-width: 960px) { #transcript-wrap.pp-on #transcript { padding-right: 356px; } }
+@container tw (min-width: 1080px) { #transcript-wrap.live-on #transcript { padding-right: 488px; } }
+@container main (min-width: 960px) { #main:has(#transcript-wrap.pp-on) #dock { padding-right: 356px; } }
+@container main (min-width: 1080px) { #main:has(#transcript-wrap.live-on) #dock { padding-right: 488px; } }
+@container tw (max-width: 1079px) { .live-view { box-shadow: 0 10px 40px rgba(0,0,0,.5); } }
+@container tw (max-width: 620px) {
+  .progress-panel { left: 10px; right: 10px; width: auto; top: 10px; max-height: min(62%, 460px); }
+  .live-view { left: 8px; right: 8px; width: auto; }
+}
 
 /* ---- parallel agents in the Live view ---- */
 .live-view { --lv-y: #ffd23f; }
@@ -1538,6 +1552,7 @@ body.activity-open #main { margin-right: var(--drawer); }
 .signoff.warn { border-color: color-mix(in srgb, var(--c-warn) 40%, transparent); background: color-mix(in srgb, var(--c-warn) 8%, transparent); }
 .so-q { font-weight: 620; font-size: 13.5px; }
 .so-sub { color: var(--muted); font-size: 12px; flex: 1; min-width: 160px; }
+.so-actions { display: flex; gap: 8px; margin-left: auto; flex: none; }
 .so-yes { background: var(--c-ok); color: #06210f; border-color: transparent; font-weight: 600; }
 .so-yes:hover { filter: brightness(1.08); }
 .so-no { border-color: color-mix(in srgb, var(--c-err) 45%, transparent); color: var(--c-err); }
@@ -1688,3 +1703,10 @@ body.popout .brain-view .bg-bar > .icon-btn:last-child { display: none; }
 }
 .q-dock.auto { border-color: color-mix(in srgb, var(--ap) 55%, var(--border)); }
 .q-dock.auto .q-dock-hint { color: var(--ap); }
+
+/* Narrow windows: the sidebar slides over the chat instead of squeezing it, and starts hidden. */
+@media (max-width: 760px) {
+  #sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 45; box-shadow: 12px 0 40px rgba(0,0,0,.35); }
+  body.sb-hidden #sidebar { box-shadow: none; }
+  #sb-open { display: inline-flex; }
+}

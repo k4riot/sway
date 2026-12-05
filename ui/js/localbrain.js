@@ -114,33 +114,54 @@ FAIL the work if any of these is true:
 - it built something visual (app, game, page, demo, UI) and didn't run it and look at it (screenshot) before finishing
 - it tells the user to open, click, run or test something the agent could have done itself on this PC
 - for numeric/simulation work (physics, maths, finance, parsers), the tests only check that it runs, not that results are right (invariants, edge cases, long runs)
+- it lists core features the request implies as "limitations" or "out of scope" instead of building them (especially when the user asked for complete, professional or perfect work)
+- the code is crammed onto long lines or otherwise hard to read
 - it stopped to ask the user about process (worktrees, branches, execution style, "shall I continue?") instead of choosing a sensible default
 If the agent stopped ON PURPOSE to get the user's approval or answers before going further (for example it presented a design, spec or plan and asked "does this look right?" or "shall I start?"), that is correct behaviour, not a failure: reply {"ok":true,"waiting":true}.
 First split the user's request into each thing they asked for, then check every one against the answer and the tool log.
 PASS only work you would hand to the user as finished. A correct short answer to a question passes.
 Reply with JSON only: {"ok":true} or {"ok":false,"why":"exactly what is missing or wrong and what to do","done":"what is already done (short)","todo":"what is still left, as a short list"}`;
 
-export async function brainReview(brain, { task, answer, toolErrors, edits, modelName, tools = [], strict = true, attempt = 1 }) {
-  if (!brain) return { ok: true };
-  // Hard rules first: no model call needed to catch these.
+/** Sway's instant checks: no model call, so they run whether or not the local brain is on.
+ *  Returns a failing verdict, or null when nothing is wrong. */
+export function hardChecks({ task, answer, toolErrors = 0, edits = 0, tools = [], strict = true }) {
+  // Hard rules first: no model call needed to catch these. Each one matches what the agent says about
+  // ITS OWN work ("I couldn't…", "in a sandbox I…"), so an answer that merely mentions containers, missing
+  // tools or styles as part of the user's project isn't sent back by mistake.
   const a = String(answer || '');
-  if (/\b(sandbox|container(?:ised|ized)?|linux (?:vm|box|environment)|stand-?in (?:check|verification|build)|cross-?compil|x86_64-w64-mingw32|can(?:no|')t run windows|need(?:s)? (?:a )?real windows)\b/i.test(a)) {
+  const sentences = a.split(/(?<=[.!?])\s+|\n+/);
+  const selfLimit = /\b(I|I'm|I am|we|we're)\b[^.\n]{0,60}\b(couldn'?t|could not|can'?t|cannot|was unable|were unable|didn'?t|did not|unable to|no way to|not able to)\b|\bskip(ped|ping)?\b|\binstead\b/i;
+  const sandbox = /\b(?:in|inside|within|from|on) (?:a|an|the|this|my) (?:sandbox(?:ed)?|container(?:ised|ized)?|linux (?:vm|box|environment|sandbox))\b|\bsandboxed environment\b|\bstand-?in (?:check|verification|build)\b|x86_64-w64-mingw32|cross-?compil\w* (?:from|on) linux|can(?:no|')t run windows|need(?:s)? (?:a )?real windows/i;
+  if (sentences.some((x) => sandbox.test(x) && (selfLimit.test(x) || /\bI\b|\bwe\b/i.test(x)))) {
     return { ok: false, why: "You worked as if you were in a sandbox. You are on the user's own PC: on Windows your bash tool is Git Bash running natively, and it can run powershell.exe, MSBuild and the real toolchain. Build and verify for real here (e.g. powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\build.ps1), or install what's missing." };
   }
-  const installed = tools.some((t) => /\b(winget|choco|scoop|apt(-get)?|brew|npm\s+(i|install)|pnpm\s+add|pip\s+install|cargo\s+install|dotnet\s+(tool|add)|rustup)\b/i.test(t.cmd || ''));
-  if (!installed && /\b(isn'?t|is not|not) installed\b|\b(no|without|missing|lack(s|ing)?)\b[^.\n]{0,40}\b(compiler|sdk|toolchain|runtime|msvc|wdk|build tools)\b|couldn'?t find[^.\n]{0,40}\b(compiler|sdk|toolchain|msvc)\b/i.test(a)) {
+  const installed = tools.some((t) => /\b(winget|choco|scoop|apt(-get)?|brew|npm\s+(i|install)|pnpm\s+(add|i|install)|yarn\s+add|pip3?\s+install|python\s+-m\s+pip\s+install|cargo\s+install|dotnet\s+(tool|add)|rustup|npx\s+playwright\s+install)\b/i.test(t.cmd || ''));
+  const missing = /\b(isn'?t|is not|not|wasn'?t|was not) installed\b|\b(no|without|missing|lack(s|ing)?)\b[^.\n]{0,40}\b(compiler|sdk|toolchain|runtime|msvc|wdk|build tools)\b|couldn'?t find[^.\n]{0,40}\b(compiler|sdk|toolchain|msvc)\b/i;
+  if (!installed && sentences.some((x) => missing.test(x) && selfLimit.test(x))) {
     return { ok: false, why: 'Something needed was missing and it was skipped instead of installed. Install it (winget, npm, pip, cargo or the official installer), then do the real build/check. If the install fails, show the exact error and try another way.' };
   }
-  if (toolErrors > 0 && !/\b(fixed|resolved|cause|because)\b/i.test(a)) {
+  if (toolErrors > 0 && !/\b(fixed|resolved|cause|because|retried|worked around|expected)\b/i.test(a)) {
     return { ok: false, why: `${toolErrors} tool error(s) happened and the answer doesn't explain or resolve them. Find out why each one failed, fix it (install anything missing), and say what it affected.` };
   }
   // Visual work has to be looked at, not just compiled: a demo, game, page or UI nobody saw is unverified.
+  // Clearly visual words count on their own; broad ones (app, engine, editor) only with a visual file changed.
   const req = String(task || '');
-  const visual = /\b(ui|ux|gui|app|window|demo|game|page|site|website|landing|dashboard|chart|graph|canvas|render|visual|animation|layout|design|css|style|screen|menu|button|editor|engine)\b/i.test(req) && !/\b(cli|api only|backend only|library only|headless)\b/i.test(req);
+  const strong = /\b(ui|ux|gui|frontend|front-end|interface|demo|game|web ?page|page|site|website|landing|dashboard|chart|canvas|animation|layout|css|screen|window|menu|button|visuals?|looks?)\b/i;
+  const weak = /\b(app|application|engine|editor|tool|extension|widget|component|design|style|theme)\b/i;
+  const visualFile = tools.some((t) => /^(edit|write)$/.test(t.name) && /\.(html?|css|scss|sass|less|tsx|jsx|vue|svelte|xaml|axaml|qml|ui|astro)$/i.test(t.cmd || ''));
+  const notVisual = /\b(cli|command[- ]line|api only|backend only|library only|headless|no ui|server[- ]side only)\b/i.test(req);
+  const visual = !notVisual && (strong.test(req) || (weak.test(req) && visualFile));
   const looked = tools.some((t) => /^(computer|browser)$/.test(t.name) || /playwright|puppeteer|screenshot|chrome.*--headless/i.test(t.cmd || ''));
   if (strict && visual && edits > 0 && !looked) {
     return { ok: false, why: "This has a visual side and nobody looked at it. Run it on this PC and look: open the app/page (computer tool for a desktop window, browser tool for a page or local dev server), take a screenshot, use it like the user would, fix anything that looks or behaves wrong, then look again. Say what you saw.", todo: 'run it, screenshot it, interact with it, fix what looks off' };
   }
+  return null;
+}
+
+export async function brainReview(brain, { task, answer, toolErrors, edits, modelName, tools = [], strict = true, attempt = 1 }) {
+  if (!brain) return { ok: true };
+  const hard = hardChecks({ task, answer, toolErrors, edits, tools, strict });
+  if (hard) return hard;
   const verified = tools.some((t) => /test|build|cargo|npm\s+run|pnpm|yarn|pytest|go\s+test|tsc|vitest|jest|make|dotnet|gradle|mvn|node\s|python\s|\.\/|curl/i.test(t.cmd || ''));
   const log = tools.slice(-25).map((t) => `${t.name}${t.cmd ? ' ' + t.cmd : ''}`).join('\n');
   const user = [

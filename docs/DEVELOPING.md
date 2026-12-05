@@ -62,6 +62,13 @@ ones (/mcp, /login, /share, ...) hand the session to Terminal mode.
 - `termlauncher.js`: Terminal mode launcher (big monogram tiles per detected CLI, custom tools, 1-9 shortcuts)
 - `termview.js`: embedded xterm terminal (pi or any tool via `pty_start {tool}`); `/gui` or exiting pi returns to the GUI on the same session
 - `private.js`: Private mode: keypad lock screen, first-run setup (PIN, confirm, models), enter/leave, idle auto-lock
+- `autopilot.js`: Autopilot: the interview → build → improvement rounds → final pass cycle; hooks into `sendPrompt`,
+  the after-run check and the sign-off
+- `localbrain.js`: the local brain (model picks, reviews) and `hardChecks`, the instant quality rules that run with
+  or without a brain
+- `activity.js`, `queue.js`, `notify.js`, `doctor.js`, `setup.js`, `popout.js`, `workflows.js`: Activity panel, task
+  queue, desktop notifications, self-test, setup wizard, pop-out windows, Superpowers/CLI-Anything install
+- Tests: `tests/*.test.mjs` (`node --test tests/*.test.mjs`); see `tests/README.md`
 - `mock.js`: fake backend used when the UI runs in a plain browser (for UI tests)
 
 ## Current state

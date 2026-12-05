@@ -30,9 +30,11 @@ runs out of quota, and has a PIN-locked <b>Private mode</b> that keeps its chats
 
 ## 🆕 What's new
 
-**0.2.0:** ⚡ **parallel agents** that split one task across several models at once · ↶ **rewind** any message ·
-🧠 a local brain that **learns** which models do the best work for you · 📊 usage meter and brain stats ·
-🎙️ talk to build · Anthropic's **plugin marketplaces and starter kits** built in · macOS & Linux builds (beta).
+**1.0.0:** ♾️ **Autopilot**: switch it on, answer an in-depth interview about what you want, then walk away while
+Sway builds, tests, looks at and keeps improving the work until you turn it off · ✅ every result is **checked against
+what you asked** (and visual work is actually looked at) before it counts as done · ⚡ faster, right-first-time work ·
+💬 questions appear right above the chat box, one click to answer · 🖱️ models drive your real mouse and keyboard ·
+📐 works in any window size.
 [Full changelog →](CHANGELOG.md)
 
 <table>
@@ -261,6 +263,23 @@ and it opens inside the app, in your current project folder.
 Sway searches your PATH plus the usual npm, bun, cargo, `.local`, WinGet, scoop, pnpm and Volta folders, so CLIs
 show up even when your PATH is out of date. Anything else can be added with **Add a tool**.
 
+### ♾️ Autopilot: hand it the whole job
+- **One switch** next to the Sway logo. Describe what you want and Sway **interviews you in depth** first, one
+  clickable question at a time: the goal, every feature, your quality bar, look and feel, tech, performance, edge cases
+  and how it will be tested. It writes all of it to a spec in your project.
+- **Then you can leave.** It builds to the spec, writes and runs tests, runs the app and looks at it, and fixes what
+  looks or behaves wrong.
+- **It never stops on its own.** Each round it audits the work against the spec like a demanding reviewer and makes
+  the most valuable improvements. A question it asks while you're away picks the recommended answer after a short
+  countdown (you choose how long, or have it wait for you).
+- **Turn it off** and it finishes into a final result: nothing half-done, all tests passing, a README, a summary.
+
+### ✅ Checked before it counts as done
+- Every result is checked against **what you actually asked**, not just whether it compiled. Work that's unfinished,
+  skipped an install, hid an error or was never looked at goes back automatically (to the same model, then a stronger
+  one), and you get a simple **Yes / No** at the end. Say No and Sway asks what's wrong and who should fix it.
+- The quick checks need no AI at all, so they run on every task even without a local model.
+
 ### 🔁 Smart routing and automatic failover
 - **Auto failover**: when a model hits a rate limit, a daily quota, runs out of credit, errors or refuses, Sway
   reroutes to the best-suited backup *immediately* (it skips pointless retries) and continues the task.
@@ -429,10 +448,13 @@ map and the hard-won Windows gotchas. The UI runs in a plain browser against a m
 can work on the interface without building the Rust side: serve `ui/` with any static server and open `index.html`.
 
 ```powershell
+node --test tests/*.test.mjs   # UI logic: routing, the quality check, Autopilot, output handling
 cd src-tauri
-cargo test   # Rust unit tests (crypto vectors, private mode, sessions, tools)
+cargo test   # Rust unit tests (crypto vectors, private mode, sessions, settings, tools)
 cargo run    # debug build
 ```
+
+Open `ui/index.html?mock=1` from a static server to click through the whole interface with sample data.
 
 ## Credits
 

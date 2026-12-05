@@ -187,11 +187,24 @@ export class Autopilot {
     this.app.live?.onBrain?.(`Autopilot: next round in ${GAP_MS / 1000}s`);
     this.timer = setTimeout(() => {
       if (!this.on || this.phase !== 'building' || this.paused || this.app.state.isStreaming) return;
+      const cap = Number(this.app.settings?.autopilot?.maxRounds) || 0;
+      if (cap && this.round >= cap) {
+        // The round limit you set: wrap up exactly as if you'd turned it off.
+        this.app.transcript.notice('info', `<b>Autopilot reached your limit of ${cap} rounds</b> and is wrapping everything up into a finished result.`);
+        this.on = false; this.phase = 'finishing'; this.finalSent = false; this.#finish();
+        return;
+      }
       this.round++;
       this.render();
       this.#send(ROUND(this.task, this.round));
     }, GAP_MS);
     return true;
+  }
+
+  /** How long an unattended question waits before the recommended answer is picked (0 = wait for you). */
+  get autoPickMs() {
+    const sec = this.app.settings?.autopilot?.autoPickSec;
+    return (Number.isFinite(Number(sec)) ? Number(sec) : 60) * 1000;
   }
 
   /** You pressed Stop: Autopilot waits until you send something. */

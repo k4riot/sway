@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext",
+    "strict": false, "noImplicitAny": false, "noEmit": true, "skipLibCheck": true,
+    "allowImportingTsExtensions": true, "types": ["node"],
+    "noUnusedLocals": true, "noFallthroughCasesInSwitch": true, "allowUnreachableCode": false
+  },
+  "include": ["../extension/*.ts"]
+}

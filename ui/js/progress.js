@@ -30,10 +30,15 @@ export class ProgressPanel {
 
   toggle(force) {
     const open = force ?? this.el.hidden;
+    // One right-side panel at a time: Progress and Live share the slot.
+    if (open && this.app?.live?.open) this.app.live.toggle(false);
     this.el.hidden = !open;
     this.btn.classList.toggle('on', open);
+    document.getElementById('transcript-wrap')?.classList.toggle('pp-on', open);
     if (!open && force === undefined) this.userClosed = true;
   }
+
+  get isOpen() { return !this.el.hidden; }
 
   reset() {
     this.steps = [];
@@ -50,7 +55,7 @@ export class ProgressPanel {
       .filter((s) => s && s.title)
       .map((s) => ({ title: String(s.title), status: normStatus(s.status), detail: s.detail ? String(s.detail) : '' }));
     this.render();
-    if (reveal && this.steps.length && !this.userClosed) this.toggle(true);
+    if (reveal && this.steps.length && !this.userClosed && !this.app?.live?.open) this.toggle(true);
   }
 
   addFile(path, kind) {

@@ -44,7 +44,6 @@ export class Rewind {
   async toHere(text) { return this.toLabel(label(text)); }
 
   async toLabel(l) {
-    const cwd = this.app.state.cwd;
     if (this.app.state.isStreaming) { toast('Stop the current task first.', 'warning'); return; }
     const id = await this.#find(label(l));
     if (!id) { toast('No snapshot for that message. Rewind works for messages sent since this was turned on.', 'info', { timeout: 6000 }); return; }
