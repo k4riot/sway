@@ -159,6 +159,8 @@ impl Hmac {
     }
 }
 
+/// One-shot HMAC-SHA256; only the RFC 4231 test vectors use it (the app streams through `Hmac`).
+#[cfg(test)]
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     Hmac::new(key).mac(&[data])
 }
