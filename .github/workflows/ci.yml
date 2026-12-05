@@ -27,6 +27,14 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund typescript@5 @types/node@22
           npx tsc -p tests/tsconfig.extensions.json
+      - name: Installer scripts parse
+        shell: pwsh
+        run: |
+          foreach ($f in 'install.ps1', 'uninstall.ps1') {
+            $errs = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs) | Out-Null
+            if ($errs) { $errs | ForEach-Object { Write-Error "${f}: $($_.Message) (line $($_.Extent.StartLineNumber))" }; exit 1 }
+          }
       - name: PC control helper compiles and runs
         shell: pwsh
         run: node --experimental-strip-types scripts/pc-smoke.mjs

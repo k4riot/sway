@@ -44,7 +44,9 @@ the risky code reviewed, and an automated test suite added so these stay fixed.
 - **Knowledge graph:** the community chips in the header can be scrolled instead of being cut off.
 - **Empty chat:** the suggestions sit in a tidy 2 × 2 grid ("Make it faster" replaces "Compare options").
 - **Route notes** keep their label on one line instead of wrapping word by word.
-- Removed dead code in the account screen and two unused variables.
+- **Building on a nearly full drive** failed minutes in with "no space on device" buried in compiler output. The
+  installer now checks for about 6 GB free first and says exactly what to do (or how to build on another drive).
+- Removed dead code in the account screen, two unused variables and a compiler warning.
 
 ## 0.9.0 · 2026-12-03
 

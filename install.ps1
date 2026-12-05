@@ -83,6 +83,18 @@ if (-not $SkipBuild) {
   if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     throw 'cargo was not found. Install Rust from https://rustup.rs (MSVC toolchain), then re-run.'
   }
+  # An optimized build needs several GB of scratch space; check first instead of failing minutes in
+  # with "no space on device" buried in compiler output.
+  $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'src-tauri\target' }
+  $driveName = (Split-Path -Qualifier ([System.IO.Path]::GetFullPath($targetDir))).TrimEnd(':')
+  $drive = Get-PSDrive -Name $driveName -ErrorAction SilentlyContinue
+  if ($drive -and $drive.Free -ne $null) {
+    $freeGb = [math]::Round($drive.Free / 1GB, 1)
+    Info "free space on ${driveName}: $freeGb GB"
+    if ($freeGb -lt 6) {
+      throw "Only $freeGb GB free on drive ${driveName}:. Building Sway needs about 6 GB of free space. Free some space (for example empty the Recycle Bin, or run Disk Cleanup), or build on another drive by setting CARGO_TARGET_DIR (e.g. `$env:CARGO_TARGET_DIR='F:\sway-build'), then run this again."
+    }
+  }
   Push-Location (Join-Path $root 'src-tauri')
   # Cargo writes normal progress to stderr; Windows PowerShell 5.1 turns redirected stderr into
   # error records, which 'Stop' would treat as fatal. Run it through cmd so output stays plain text.
@@ -95,7 +107,11 @@ if (-not $SkipBuild) {
     $ErrorActionPreference = $prevEap
     Pop-Location
   }
-  if ($code -ne 0) { throw "cargo build failed (exit $code). See the errors above." }
+  if ($code -ne 0) {
+    $d = Get-PSDrive -Name $driveName -ErrorAction SilentlyContinue
+    if ($d -and $d.Free -lt 1GB) { throw "cargo build failed because drive ${driveName}: ran out of space ($([math]::Round($d.Free / 1GB, 1)) GB left). Free at least 6 GB and run this again." }
+    throw "cargo build failed (exit $code). See the errors above."
+  }
 }
 if (-not (Test-Path $exe)) { throw "Build output not found: $exe (run without -SkipBuild)" }
 
