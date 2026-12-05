@@ -74,11 +74,17 @@ jobs:
             > Windows may show a SmartScreen warning because the installer isn't code-signed yet: click **More info → Run anyway**.
 
             ## What's inside
-            - A polished desktop GUI for pi, with every slash command
+            - **Autopilot**: answer an in-depth interview about what you want, then leave. Sway builds, tests, looks at
+              and keeps improving the work until you turn it off, then wraps it into a finished result
+            - **Checked before it counts as done**: every result is checked against what you asked (visual work is
+              actually looked at), sent back if it falls short, and ends with a simple Yes / No from you
+            - Questions appear right above the chat box: one click (or 1–5) to answer
+            - Models work directly on your PC, including your real mouse and keyboard
+            - Smart routing and automatic failover when a model hits a quota or runs out of credit
             - Terminal mode: Codex CLI, Claude Code, OpenCode, Gemini CLI and more in one window
-            - Automatic failover when a model hits a quota or runs out of credit
-            - PIN-locked Private mode with separate chats, memory and models
-            - Pi Brain: self-improving memory in an Obsidian vault
+            - PIN-locked Private mode, Pi Brain memory, knowledge graph, task queue, self-test and one-click updates
+
+            See the [changelog](https://github.com/k4riot/sway/blob/main/CHANGELOG.md) for everything in this release.
 
             💖 Sway is free. If it helps you, you can support it on [Patreon](https://patreon.com/k4riot) (totally optional).
 
