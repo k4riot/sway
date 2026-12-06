@@ -83,16 +83,30 @@ if (-not $SkipBuild) {
   if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     throw 'cargo was not found. Install Rust from https://rustup.rs (MSVC toolchain), then re-run.'
   }
-  # An optimized build needs several GB of scratch space; check first instead of failing minutes in
-  # with "no space on device" buried in compiler output.
+  # An optimized build needs several GB of scratch space. If the drive it would use is too full, build
+  # on the local fixed drive with the most free space instead (not USB sticks or network drives), and
+  # only stop with a clear message when no drive has room.
+  $needGb = 6
+  $freeOn = {
+    param($path)
+    $q = (Split-Path -Qualifier ([System.IO.Path]::GetFullPath($path))).TrimEnd(':')
+    $d = Get-PSDrive -Name $q -ErrorAction SilentlyContinue
+    if ($d -and $d.Free -ne $null) { [math]::Round($d.Free / 1GB, 1) } else { $null }
+  }
   $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'src-tauri\target' }
-  $driveName = (Split-Path -Qualifier ([System.IO.Path]::GetFullPath($targetDir))).TrimEnd(':')
-  $drive = Get-PSDrive -Name $driveName -ErrorAction SilentlyContinue
-  if ($drive -and $drive.Free -ne $null) {
-    $freeGb = [math]::Round($drive.Free / 1GB, 1)
-    Info "free space on ${driveName}: $freeGb GB"
-    if ($freeGb -lt 6) {
-      throw "Only $freeGb GB free on drive ${driveName}:. Building Sway needs about 6 GB of free space. Free some space (for example empty the Recycle Bin, or run Disk Cleanup), or build on another drive by setting CARGO_TARGET_DIR (e.g. `$env:CARGO_TARGET_DIR='F:\sway-build'), then run this again."
+  $freeGb = & $freeOn $targetDir
+  if ($freeGb -ne $null) { Info "free space where Sway builds ($targetDir): $freeGb GB" }
+  if ($freeGb -ne $null -and $freeGb -lt $needGb) {
+    $here = (Split-Path -Qualifier ([System.IO.Path]::GetFullPath($targetDir)))
+    $other = Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue |
+      Where-Object { $_.DeviceID -ne $here -and $_.FreeSpace -ge ($needGb + 2) * 1GB } |
+      Sort-Object FreeSpace -Descending | Select-Object -First 1
+    if ($other) {
+      $targetDir = Join-Path ($other.DeviceID + '\') 'sway-build\target'
+      $env:CARGO_TARGET_DIR = $targetDir
+      Info "only $freeGb GB free on $here, so building on $($other.DeviceID) instead ($([math]::Round($other.FreeSpace / 1GB, 1)) GB free): $targetDir"
+    } else {
+      throw "Only $freeGb GB free on drive $here, and no other drive has $needGb GB free. Building Sway needs about $needGb GB. Free some space (for example empty the Recycle Bin, or run Disk Cleanup), then run this again."
     }
   }
   Push-Location (Join-Path $root 'src-tauri')
@@ -108,11 +122,14 @@ if (-not $SkipBuild) {
     Pop-Location
   }
   if ($code -ne 0) {
-    $d = Get-PSDrive -Name $driveName -ErrorAction SilentlyContinue
-    if ($d -and $d.Free -lt 1GB) { throw "cargo build failed because drive ${driveName}: ran out of space ($([math]::Round($d.Free / 1GB, 1)) GB left). Free at least 6 GB and run this again." }
+    $left = & $freeOn $targetDir
+    if ($left -ne $null -and $left -lt 1) { throw "cargo build failed because the drive with $targetDir ran out of space ($left GB left). Free at least $needGb GB and run this again." }
     throw "cargo build failed (exit $code). See the errors above."
   }
 }
+# The build may have gone to another drive (see above) or to CARGO_TARGET_DIR.
+$built = Join-Path $(if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'src-tauri\target' }) 'release\pi-app.exe'
+if (Test-Path $built) { $exe = $built }
 if (-not (Test-Path $exe)) { throw "Build output not found: $exe (run without -SkipBuild)" }
 
 # --------------------------------------------------------------------------- 3. install the app

@@ -60,7 +60,8 @@ the risky code reviewed, and an automated test suite added so these stay fixed.
 - **Empty chat:** the suggestions sit in a tidy 2 × 2 grid ("Make it faster" replaces "Compare options").
 - **Route notes** keep their label on one line instead of wrapping word by word.
 - **Building on a nearly full drive** failed minutes in with "no space on device" buried in compiler output. The
-  installer now checks for about 6 GB free first and says exactly what to do (or how to build on another drive).
+  installer now checks first, and if the drive is short of space it builds on your local drive with the most room
+  instead (it says which). Only if no drive has about 6 GB free does it stop, with what to do.
 - Removed dead code in the account screen, two unused variables and a compiler warning.
 
 ## 0.9.0 · 2026-12-03
