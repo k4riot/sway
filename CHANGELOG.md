@@ -6,12 +6,21 @@ All notable changes to Sway. The newest changes are at the top.
 
 _Nothing yet._
 
-## 1.0.0 · 2026-12-05
+## 1.0.0 · 2026-12-06
 
 A full test-and-polish pass over the whole app: every screen clicked through and checked at several window sizes,
 the risky code reviewed, and an automated test suite added so these stay fixed.
 
 ### Added
+- **Private mode: uncensored models first.** Abliterated and uncensored models (recognised by name, or moved by
+  hand in Settings → Private mode) get every chance first, strongest first. Your smartest normal models take over
+  only once all of them have failed, refused or had their work sent back by the quality check, and Sway says when
+  it switches. Private mode starts on the strongest uncensored model. Settings show both tiers in the order they're
+  tried; click a model to move it, or switch the whole thing off.
+- **Private mode has everything normal mode has, kept separate.** Superpowers and CLI-Anything are now set up in
+  private mode too (and anything installed later in normal mode reaches it). The task queue, model stats, rewind
+  snapshots, project memory and the built-in browser's profile (sign-ins, cookies, history) each have their own
+  private copy.
 - **Autopilot settings.** Choose how long Autopilot waits before answering its own questions (30 s, 1 min, 3 min, or
   wait for you), and optionally a number of rounds after which it wraps up by itself (never, by default).
 - **Quality checks without a local model.** Sway's instant checks (claiming a sandbox, skipping an install, hiding
@@ -21,10 +30,16 @@ the risky code reviewed, and an automated test suite added so these stay fixed.
   the hard cases a field is known for get tested (tall stacks and fast objects in physics, rounding in money,
   malformed input in parsers, tiny and huge windows in UIs); and features the request implies aren't written off as
   "limitations".
-- **Automated tests.** 29 tests for routing, the quality check, Autopilot and output handling, plus Rust tests that
+- **Automated tests.** 35 tests for routing, private mode, the quality check, Autopilot and output handling, plus Rust tests that
   every setting survives a restart. CI runs them and type-checks the pi extensions on every change.
 
 ### Fixed
+- **Private mode leaked into normal mode.** Tasks queued in private mode (with their full text) showed in normal
+  mode's queue, private usage counted in normal mode's stats, and project memory and the browser profile were shared.
+  Each is now separate.
+- **Model strength was misjudged:** every Gemini model was treated as a small "mini" model, Dolphin models were
+  scored as Phi, and a model's size (8B vs 70B) was ignored. Routing now ranks them properly.
+- **The sidebar could start hidden** after the narrow-window change, depending on startup timing.
 - **Pressing Esc to close a panel stopped the running task.** Esc now closes the open panel or drawer first, and only
   stops a task when there's nothing left to close.
 - **The quality check sent good work back.** Mentioning containers, cross-compiling or that "X is not installed" (as

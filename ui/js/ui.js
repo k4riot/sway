@@ -25,6 +25,9 @@ export const ICONS = {
 };
 
 /** Tiny DOM builder: h('div.cls#id', {attrs, on:{click}}, ...children) */
+/** Storage key for the current mode: private mode keeps its own copy of everything it stores. */
+export const modeKey = (k) => (document.documentElement.hasAttribute('data-private') ? `${k}.private` : k);
+
 export function h(spec, props, ...children) {
   if (props == null || typeof props !== 'object' || props instanceof Node || Array.isArray(props)) {
     if (props != null) children.unshift(props);

@@ -1710,3 +1710,20 @@ body.popout .brain-view .bg-bar > .icon-btn:last-child { display: none; }
   body.sb-hidden #sidebar { box-shadow: none; }
   #sb-open { display: inline-flex; }
 }
+
+/* Private mode: model tiers (uncensored first, normal fallback) */
+.pm-tiers { margin: 2px 0 10px; }
+.pm-tier-rows { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2); }
+.pm-tier-rows.off { opacity: .6; }
+.pm-tier-row { display: flex; align-items: flex-start; gap: 12px; }
+.pm-tier-label { flex: none; width: 170px; font-size: 12px; font-weight: 600; color: var(--text-2); padding-top: 3px; }
+.pm-tier-row .pm-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.pm-tier-row .help { font-size: 12px; color: var(--muted); }
+button.pm-tier { cursor: pointer; border: 1px solid var(--border); }
+button.pm-tier:hover { border-color: var(--accent); color: var(--text); }
+@container (max-width: 520px) { .pm-tier-row { flex-direction: column; gap: 6px; } .pm-tier-label { width: auto; } }
+
+/* Private mode's header also carries the PRIVATE badge: the Autopilot switch shows just its icon there
+   (its state is in the colour, the animation and the tooltip). */
+:root[data-private] .ap-btn { padding: 0 6px; margin-left: 6px; }
+:root[data-private] .ap-btn .ap-label { display: none; }

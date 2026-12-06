@@ -2,10 +2,10 @@
 // your own .git is never touched). Any message can then undo everything that happened after it.
 
 import { invoke } from './bridge.js';
-import { h, modal, toast, confirmDialog, esc } from './ui.js';
+import { h, modal, toast, confirmDialog, esc, modeKey } from './ui.js';
 
 const label = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 140);
-const mapKey = (cwd) => `sway.rewind.${String(cwd || '').toLowerCase()}`;
+const mapKey = (cwd) => modeKey(`sway.rewind.${String(cwd || '').toLowerCase()}`);
 
 export class Rewind {
   constructor(app) { this.app = app; }

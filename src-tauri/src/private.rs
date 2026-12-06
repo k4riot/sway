@@ -363,12 +363,14 @@ fn seed_pi_settings(normal: &Path, private: &Path) {
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
     {
-        // Already seeded: only make sure a sessionDir never sneaks in.
+        // Already seeded: pick up packages installed in normal mode since (e.g. Superpowers), and make
+        // sure a sessionDir never sneaks in. Private's own settings otherwise stay its own.
         Some(mut existing) => {
-            if existing.get("sessionDir").is_some() {
-                if let Some(o) = existing.as_object_mut() {
-                    o.remove("sessionDir");
-                }
+            let mut changed = merge_packages(&v, &mut existing);
+            if let Some(o) = existing.as_object_mut() {
+                changed |= o.remove("sessionDir").is_some();
+            }
+            if changed {
                 if let Ok(json) = serde_json::to_string_pretty(&existing) {
                     let _ = write_atomic(&dst, &json);
                 }
@@ -380,6 +382,32 @@ fn seed_pi_settings(normal: &Path, private: &Path) {
             }
         }
     }
+}
+
+/// Adds normal mode's pi packages that private mode's pi settings don't list yet (never removes any).
+/// Returns whether anything was added.
+fn merge_packages(normal: &Value, private: &mut Value) -> bool {
+    let Some(src) = normal.get("packages").and_then(Value::as_array) else {
+        return false;
+    };
+    let Some(obj) = private.as_object_mut() else {
+        return false;
+    };
+    let dst = obj.entry("packages").or_insert_with(|| Value::Array(Vec::new()));
+    let Some(list) = dst.as_array_mut() else {
+        return false;
+    };
+    // A package entry is either "source" or { "source": ... }: compare by source.
+    let source = |p: &Value| p.as_str().map(str::to_owned).or_else(|| p.get("source").and_then(Value::as_str).map(str::to_owned));
+    let mut added = false;
+    for p in src {
+        let Some(s) = source(p) else { continue };
+        if !list.iter().any(|q| source(q).as_deref() == Some(s.as_str())) {
+            list.push(p.clone());
+            added = true;
+        }
+    }
+    added
 }
 
 /// Adds normal mode's custom providers/models that private mode doesn't have yet.
@@ -464,6 +492,9 @@ fn skip_top(name: &str) -> bool {
             | "models.json"
             | "pi-brain.json"
             | "private"
+            // Each mode has its own browser profile (sign-ins, cookies, history).
+            | "sway-browser"
+            | "sway-browser-agent.json"
     ) || name.ends_with(".log")
         || name.ends_with(".lock")
 }
@@ -566,5 +597,29 @@ mod tests {
         assert!(skip_top("pi-brain.json"));
         assert!(!skip_top("extensions"));
         assert!(!skip_top("AGENTS.md"));
+    }
+}
+
+#[cfg(test)]
+mod package_merge_tests {
+    use super::merge_packages;
+    use serde_json::json;
+
+    #[test]
+    fn adds_new_normal_packages_and_keeps_private_ones() {
+        let normal = json!({ "packages": ["git:github.com/obra/superpowers", { "source": "npm:pi-extra" }] });
+        let mut private = json!({ "theme": "dark", "packages": ["npm:private-only"] });
+        assert!(merge_packages(&normal, &mut private));
+        let list = private["packages"].as_array().unwrap();
+        assert_eq!(list.len(), 3);
+        assert_eq!(private["theme"], "dark");
+        // Running again adds nothing.
+        assert!(!merge_packages(&normal, &mut private));
+    }
+
+    #[test]
+    fn nothing_to_merge() {
+        let mut private = json!({});
+        assert!(!merge_packages(&json!({}), &mut private));
     }
 }

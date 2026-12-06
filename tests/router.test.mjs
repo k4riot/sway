@@ -57,3 +57,9 @@ test('models that can\'t see images or fit the context are pushed to the back', 
   const big = { provider: 'y', id: 'claude-haiku-5-5', contextWindow: 1000000 };
   assert.equal(keyOf(rankQuality([small, big], { contextTokens: 200000 })[0]), keyOf(big));
 });
+
+test('"gemini" is not a "mini" model, and Dolphin is not Phi', () => {
+  assert.equal(capability({ provider: 'google', id: 'gemini-4-argon' }), 97);
+  assert.ok(capability({ provider: 'google', id: 'gemini-3.8-flash' }) < capability({ provider: 'google', id: 'gemini-4-neon' }));
+  assert.ok(capability({ provider: 'openai', id: 'gpt-5-mini' }) < capability({ provider: 'openai', id: 'gpt-5.6-sol' }));
+});

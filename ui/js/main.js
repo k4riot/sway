@@ -32,7 +32,7 @@ import { PluginsView } from './plugins.js';
 import { GraphView } from './graphify.js';
 import { LiveView } from './live.js';
 import { Autopilot } from './autopilot.js';
-import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, rankQuality, retryAfterMs, isFree } from './router.js';
+import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, rankQuality, retryAfterMs, isFree, tierOrder, UNCENSORED_NAME } from './router.js';
 // Sway's own follow-up prompts (retries, hand-offs, advisor) carry this tag so the chat shows them as a compact
 // line instead of as if you'd typed them.
 const SWAY_NOTE = '[Sway] ';
@@ -126,7 +126,8 @@ class App {
     this.composer.focus();
     tuneLocal(this).catch(() => {});
     setTimeout(() => this.checkUpdate(false), 8000);
-    if (!this.isPrivate) setTimeout(() => ensureWorkflows(this).catch(() => {}), 5000);
+    // Both modes get Superpowers and CLI-Anything; private mode installs them into its own pi folder.
+    setTimeout(() => ensureWorkflows(this).catch(() => {}), 5000);
     // Sway starts Ollama as it opens; once it answers, the local brain and local model are usable.
     window.__TAURI__?.event?.listen('ollama-status', async ({ payload }) => {
       const st = String(payload || '');
@@ -195,14 +196,18 @@ class App {
   async #enforcePrivateModel() {
     const keys = this.settings.privateModels || [];
     if (!keys.length || !this.state.running) return;
-    if (this.state.model && keys.includes(keyOf(this.state.model))) return;
-    const [provider, ...rest] = keys[0].split('/');
+    // Uncensored first: start on the strongest uncensored model, not just the first one ticked (which
+    // needs the model list, so load it first).
+    if (this.uncensoredFirst && !this.modelsCache?.all?.length) { try { await this.getModels(); } catch { /* falls back to your first pick */ } }
+    const first = this.uncensoredFirst ? (this.pickerModels().map(keyOf)[0] || keys[0]) : keys[0];
+    if (this.state.model && keys.includes(keyOf(this.state.model)) && (!this.uncensoredFirst || keyOf(this.state.model) === first)) return;
+    const [provider, ...rest] = first.split('/');
     try {
       const r = await this.pi.send({ type: 'set_model', provider, modelId: rest.join('/') });
-      this.homeKey = keys[0];
+      this.homeKey = first;
       if (r) this.setModelState(r);
       else await this.refreshState();
-    } catch (e) { toast(`Couldn't switch to ${keys[0]}: ${e.message}`, 'warning'); }
+    } catch (e) { toast(`Couldn't switch to ${first}: ${e.message}`, 'warning'); }
   }
 
   // ================================================================ process lifecycle
@@ -395,13 +400,34 @@ class App {
     return !!b?.on && b.model === k;
   }
 
+  /** Private mode: abliterated/uncensored models get every chance first; normal models only after they've
+   *  all failed or fallen short. On unless you switch it off in Settings → Private mode. */
+  get uncensoredFirst() {
+    return this.isPrivate && (this.settings.privateRouting || {}).uncensoredFirst !== false;
+  }
+
+  /** Is this an abliterated/uncensored model? Your own setting for a model wins over the name check. */
+  isUncensored(m, routing = this.settings.privateRouting) {
+    if (!m) return false;
+    const k = typeof m === 'string' ? m : keyOf(m);
+    const o = ((routing || {}).tiers || {})[k];
+    if (o === 'uncensored' || o === 'normal') return o === 'uncensored';
+    return UNCENSORED_NAME.test(typeof m === 'string' ? m : `${m.provider}/${m.id} ${m.name || ''}`);
+  }
+
+  /** Uncensored models first (strongest first), then normal ones (smartest first). */
+  privateTiers(list, ctx = {}) {
+    return tierOrder(list, (m) => this.isUncensored(m), ctx, (m) => this.insights.rate(m));
+  }
+
   /** The picker's list (sync): private models, or free + subscription unless "Show all" is on. */
   pickerModels(list = this.modelsCache?.all || []) {
     if (this.isPrivate) {
       const keys = this.settings.privateModels || [];
       if (keys.length) {
         const rank = new Map(keys.map((k, i) => [k, i]));
-        return list.filter((m) => rank.has(keyOf(m))).sort((a, b) => rank.get(keyOf(a)) - rank.get(keyOf(b)));
+        const mine = list.filter((m) => rank.has(keyOf(m))).sort((a, b) => rank.get(keyOf(a)) - rank.get(keyOf(b)));
+        return this.uncensoredFirst ? this.privateTiers(mine) : mine;
       }
     }
     if (this.settings.showAllModels) return list;
@@ -462,6 +488,10 @@ class App {
       return { ...route, main: this.allowedModel(route.main) ? route.main : models[0], models };
     }
     const cfg = this.failoverCfg();
+    if (this.uncensoredFirst && (this.settings.privateRouting || {}).failover !== false) {
+      const models = this.pickerModels().map(keyOf).filter((k) => k !== LOCAL_FALLBACK);
+      if (models.length) return { id: '__private', implicit: true, auto: true, name: 'Private: uncensored first', strategy: 'priority', main: models[0], models };
+    }
     if (!cfg.enabled || !this.homeKey) return null;
     // The unlimited local model is never an ordinary backup: it is the last stop (see overflowModels).
     const backups = (cfg.models.length ? cfg.models : this.pickerModels().map(keyOf)).filter((k) => (!this.settings.localFallback || k !== 'ollama/sway-local') && this.allowedModel(k));
@@ -698,6 +728,11 @@ class App {
     } else {
       order = res?.order?.length ? res.order : rankBest(cands, ctx).slice(0, 1);
     }
+    if (this.uncensoredFirst && cands.some((m) => keyOf(m) !== keyOf(brain))) {
+      // Private mode: every uncensored model gets its chance before any normal one, whatever the brain picked.
+      const self = order.filter((m) => keyOf(m) === keyOf(brain));
+      order = [...this.privateTiers(cands.filter((m) => keyOf(m) !== keyOf(brain)), ctx), ...self];
+    }
     // You told the brain which model to use (e.g. when sending work back): that's the pick.
     const forced = this.#takeForced();
     if (forced) order = [forced.model];
@@ -814,7 +849,9 @@ class App {
     const curName = this.state.model?.name || cur;
     run.loops = (run.loops || 0) + 1;
     const task = String(run.ctx?.message || '').slice(0, 1500);
-    if (run.loops >= cfg.maxLoops) {
+    // Private, uncensored first: enough turns for every model in the chain to get its chance.
+    const maxLoops = this.uncensoredFirst ? Math.min(40, Math.max(cfg.maxLoops, (run.route?.models?.length || 0) * (cfg.retries + 1) + 1)) : cfg.maxLoops;
+    if (run.loops >= maxLoops) {
       this.transcript.notice('warn', `<b>Still not up to standard after ${run.loops} attempts.</b> ${esc(verdict.why)}${verdict.todo ? `<br><b>Left to do:</b> ${esc(verdict.todo)}` : ''}`,
         [{ label: 'Keep going', run: () => this.sendPrompt(`Keep going on my request until it's fully done: ${verdict.why}${verdict.todo ? `\nLeft to do: ${verdict.todo}` : ''}\nMy original request: "${task}"`, []) }]);
       this.#askSignoff(answer, true);
@@ -849,7 +886,10 @@ class App {
       const r = await this.pi.send({ type: 'set_model', provider: next.provider, modelId: next.id });
       this.setModelState(r || next);
     } catch (e) { this.transcript.notice('err', `<b>Couldn't switch to ${esc(next.name || next.id)}:</b> ${esc(e.message)}`); return; }
-    this.transcript.routeNote(self ? `Brain: taking over the work itself` : `Brain: ${curName} keeps falling short → ${next.name || next.id} takes over`, verdict.why, 'warn');
+    const tierSwitch = this.uncensoredFirst && !self && this.isUncensored(cur) && !this.isUncensored(next);
+    this.transcript.routeNote(self ? `Brain: taking over the work itself`
+      : tierSwitch ? `Private: every uncensored model has tried → ${next.name || next.id} (smartest normal model) takes over`
+      : `Brain: ${curName} keeps falling short → ${next.name || next.id} takes over`, verdict.why, 'warn');
     try { await this.pi.send({ type: 'prompt', message: SWAY_NOTE + `You are taking over my request from another model whose work a reviewer found isn't finished or up to standard: ${verdict.why}\n${handoff}\nMy original request (this is the goal): "${task}"\nCheck the current state of the files first, keep what is good, then finish everything that's left properly. Verify it for real (build, run the tests or check the output) and tell me exactly what you verified.` }); } catch (e) { toast(e.message, 'error'); }
   }
 
@@ -1032,7 +1072,7 @@ class App {
     if (this.isPrivate && (this.settings.privateModels || []).length) {
       // Private mode never overflows past the models you picked.
       const mine = this.pickerModels(cloud);
-      return [...rankBest(mine, ctx), ...(local && this.allowedModel(local) ? [local] : [])];
+      return [...(this.uncensoredFirst ? this.privateTiers(mine, ctx) : rankBest(mine, ctx)), ...(local && this.allowedModel(local) ? [local] : [])];
     }
     const rest = this.settings.showAllModels ? cloud.filter((m) => !isListed(m)) : [];
     return [...rankBest(listed, ctx), ...rankBest(rest, ctx), ...(local ? [local] : [])];
@@ -1750,7 +1790,7 @@ class App {
     document.documentElement.style.setProperty('--fs', `${s.fontSize || 14}px`);
     document.body.classList.toggle('hide-thinking', s.showThinking === false);
     // In a narrow window the sidebar starts hidden (it slides over the chat when opened); that isn't saved.
-    document.body.classList.toggle('sb-hidden', s.sidebarOpen === false || (this.narrow?.matches && !this.sbPeek));
+    document.body.classList.toggle('sb-hidden', s.sidebarOpen === false || !!(this.narrow?.matches && !this.sbPeek));
     this.transcript?.setExpandAll(!!s.expandTools);
   }
 

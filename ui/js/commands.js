@@ -1,3 +1,4 @@
+import { keyOf, capability } from './router.js';
 import { openSetup } from './setup.js';
 import { runDoctor } from './doctor.js';
 // Slash commands. pi's built-in TUI commands aren't available over RPC, so each one is
@@ -386,10 +387,33 @@ export function openSettings(app) {
   const priv = app.private;
   const modelChips = () => h('div.pm-chips', (s.privateModels || []).map((k) => h('span.cap', k.split('/').slice(1).join('/') || k)));
   let chipsBox = null;
+  let tiersBox = null;
+  const prRouting = () => (s.privateRouting && typeof s.privateRouting === 'object' ? s.privateRouting : {});
+  // Your private models in two tiers. Click one to move it: the name check can't know every model.
+  const tierView = () => {
+    const keys = s.privateModels || [];
+    if (!keys.length) return h('div.help', 'Pick your private models first.');
+    const on = prRouting().uncensoredFirst !== false;
+    const flip = (k) => {
+      const tiers = { ...(prRouting().tiers || {}) };
+      tiers[k] = app.isUncensored(k, prRouting()) ? 'normal' : 'uncensored';
+      s.privateRouting = { ...prRouting(), tiers };
+      tiersBox.replaceChildren(tierView());
+    };
+    const chip = (k) => h('button.cap.pm-tier', { type: 'button', title: 'Click to move it to the other tier', on: { click: () => flip(k) } }, k.split('/').slice(1).join('/') || k);
+    // In the order they'll be tried (strongest first within each tier).
+    const byModel = new Map((app.modelsCache?.all || []).map((x) => [keyOf(x), x]));
+    const ordered = [...keys].sort((a, b) => (byModel.has(b) ? capability(byModel.get(b)) : 0) - (byModel.has(a) ? capability(byModel.get(a)) : 0));
+    const unc = ordered.filter((k) => app.isUncensored(k, prRouting()));
+    const normal = ordered.filter((k) => !app.isUncensored(k, prRouting()));
+    return h('div.pm-tier-rows' + (on ? '' : '.off'),
+      h('div.pm-tier-row', h('span.pm-tier-label', on ? '1 · Uncensored (tried first)' : 'Uncensored'), h('div.pm-chips', unc.length ? unc.map(chip) : h('span.help', 'None yet: add an abliterated/uncensored model with Change…, or click a model below to move it here.'))),
+      h('div.pm-tier-row', h('span.pm-tier-label', on ? '2 · Normal (fallback)' : 'Normal'), h('div.pm-chips', normal.length ? normal.map(chip) : h('span.help', 'None yet: add a few of your smartest models (e.g. Claude, GPT) with Change… so there is something to fall back to.'))));
+  };
   const privSec = app.isPrivate
     ? h('div',
       h('div.settings-sec', 'Private mode'),
-      row('Models', 'Only these are offered in private mode. The first is the default.',
+      row('Models', 'Only these are used in private mode. Their order is set below (uncensored first), not by the order you ticked them.',
         h('div.row', (chipsBox = h('div', modelChips())), h('button.btn.sm', {
           on: {
             click: async () => {
@@ -399,9 +423,13 @@ export function openSettings(app) {
               await app.updateSettings({ privateModels: keys });
               app.modelsCache = null;
               chipsBox.replaceChildren(modelChips());
+              tiersBox?.replaceChildren(tierView());
             },
           },
         }, 'Change…'))),
+      row('Uncensored models first', 'Abliterated and uncensored models get every chance first. Your smartest normal models take over only once all of them have failed, refused or had their work sent back.',
+        sw(prRouting().uncensoredFirst !== false, (v) => { s.privateRouting = { ...prRouting(), uncensoredFirst: v }; tiersBox.replaceChildren(tierView()); })),
+      (tiersBox = h('div.pm-tiers', tierView())),
       row('Auto-lock', 'Ask for the PIN again after this long without activity',
         seg([[0, 'Never'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [60, '1 h']], Number(s.autoLockMinutes ?? 15), (v) => { s.autoLockMinutes = v; })),
       row('PIN', 'Change the PIN that opens private mode',

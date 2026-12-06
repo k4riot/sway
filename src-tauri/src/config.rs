@@ -81,6 +81,8 @@ pub struct Settings {
     pub rewind: serde_json::Value,
     /// Autopilot: { autoPickSec, maxRounds }.
     pub autopilot: serde_json::Value,
+    /// Private mode routing: { uncensoredFirst, tiers: { "provider/model": "uncensored" | "normal" } }.
+    pub private_routing: serde_json::Value,
 }
 
 impl Default for Settings {
@@ -127,6 +129,7 @@ impl Default for Settings {
             swarm: serde_json::Value::Null,
             rewind: serde_json::Value::Null,
             autopilot: serde_json::Value::Null,
+            private_routing: serde_json::Value::Null,
         }
     }
 }
@@ -258,6 +261,7 @@ mod tests {
         let json = serde_json::json!({
             "theme": "light",
             "autopilot": { "autoPickSec": 30, "maxRounds": 10 },
+            "privateRouting": { "uncensoredFirst": false, "tiers": { "ollama/x": "normal" } },
             "queue": { "fresh": false },
             "localBrain": { "on": true },
             "notifications": { "on": false },
@@ -267,6 +271,8 @@ mod tests {
         assert_eq!(back["theme"], "light");
         assert_eq!(back["autopilot"]["autoPickSec"], 30);
         assert_eq!(back["autopilot"]["maxRounds"], 10);
+        assert_eq!(back["privateRouting"]["uncensoredFirst"], false);
+        assert_eq!(back["privateRouting"]["tiers"]["ollama/x"], "normal");
         assert_eq!(back["queue"]["fresh"], false);
         assert_eq!(back["localBrain"]["on"], true);
     }

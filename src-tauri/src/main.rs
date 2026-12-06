@@ -384,7 +384,9 @@ async fn swarm_stop(state: State<'_, AppState>, id: Option<String>) -> Result<()
 /// or import from your other browsers. Closes the agent's hidden copy first: a profile runs in one browser.
 #[tauri::command]
 async fn browser_open(url: Option<String>) -> Result<String, String> {
-    let agent = platform::normal_agent_dir();
+    // The active mode's profile, the same one the agent's browser tool uses: private mode has its own
+    // sign-ins, cookies and history.
+    let agent = platform::pi_agent_dir();
     let profile = agent.join("sway-browser");
     let exe = find_browser().ok_or("No Edge or Chrome found. Install Microsoft Edge or Google Chrome.")?;
     if let Ok(t) = std::fs::read_to_string(agent.join("sway-browser-agent.json")) {
@@ -448,7 +450,17 @@ async fn workflow_status() -> workflows::Status {
 #[tauri::command]
 async fn workflow_install(state: State<'_, AppState>, which: String) -> Result<String, String> {
     let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
-    tauri::async_runtime::spawn_blocking(move || workflows::install(&which, &settings)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = workflows::install(&which, &settings)?;
+        // Workflows install into normal mode's pi folder; private mode mirrors them in (files plus the
+        // package list), so a workflow installed while you're in private mode works there right away.
+        if private::is_private() {
+            private::prepare();
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 

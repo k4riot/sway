@@ -2,7 +2,7 @@
 // (agent-native CLIs for any software, plus CLI-Hub). Sway installs them on first run, keeps them
 // updated weekly, and shows their status in Plugins → Built into Sway.
 import { invoke } from './bridge.js';
-import { toast } from './ui.js';
+import { toast, modeKey } from './ui.js';
 
 export const WORKFLOWS = [
   {
@@ -22,7 +22,8 @@ export const WORKFLOWS = [
   },
 ];
 
-const LAST = 'sway.workflows.last.v1';
+// Per mode: private mode has its own pi folder, so it installs and updates its own copy.
+const LAST = () => modeKey('sway.workflows.last.v1');
 
 export function wfSettings(app) {
   const w = app.settings.workflows && typeof app.settings.workflows === 'object' ? app.settings.workflows : {};
@@ -66,7 +67,7 @@ export async function ensureWorkflows(app) {
   const st = await workflowStatus();
   if (!st) return;
   let last = {};
-  try { last = JSON.parse(localStorage.getItem(LAST) || '{}'); } catch {}
+  try { last = JSON.parse(localStorage.getItem(LAST()) || '{}'); } catch {}
   const week = 7 * 864e5;
   const want = [
     cfg.superpowers && (!st.superpowers || Date.now() - (last.superpowers || 0) > week) && 'superpowers',
@@ -84,6 +85,6 @@ export async function ensureWorkflows(app) {
     last[ok ? id : `fail:${id}`] = Date.now();
     changed ||= ok && missing.includes(id);
   }
-  try { localStorage.setItem(LAST, JSON.stringify(last)); } catch {}
+  try { localStorage.setItem(LAST(), JSON.stringify(last)); } catch {}
   if (changed) reloadWhenIdle(app);
 }

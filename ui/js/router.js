@@ -217,12 +217,16 @@ export function capability(m) {
     [97, /mythos|fable|opus|gpt-?5\.[2-9]|gpt-?5(\.\d+)?[- ]?(pro|codex|high|max)|gpt-?6|o3-pro|gemini[- ]?[3-9](\.\d+)?[- ]?(pro|ultra)|gemini[- ]4[- ](argon|ultra)|grok[- ]?[45][- ]?(heavy)?/],
     [90, /gpt-?5(\.\d+)?(?![- ]?(mini|nano))|sonnet|o3\b|o4\b|gemini[- ]?[2-9](\.\d+)?[- ]?pro|kimi[- ]?k[2-9].*(pro|thinking)|deepseek[- ]?(v4|r2)|qwen3?[.\d-]*[- ]?(coder|max)|glm[- ]?[45]|minimax[- ]?m[2-9]|grok/],
     [80, /deepseek|kimi|qwen.*(235|480|max)|mistral[- ]large|gpt-?4\.1|llama[- ]?4[- ]?maverick|gemini.*(neon|hydrogen)|command[- ]a/],
-    [70, /haiku|flash|mini|gpt-oss|qwen|llama|mistral|gemma|phi|nemotron|glm|flint/],
+    [70, /haiku|flash|mini|gpt-oss|qwen|llama|mistral|mixtral|gemma|\bphi|nemotron|glm|flint|dolphin|hermes|abliterat|uncensor/],
     [50, /nano|lite|tiny|\b[1-9]b\b|small|sway-local/],
   ];
   // Fast/small variants of strong families sit below the full models.
-  const light = /flash|mini|lite|nano|haiku|small/.test(n) ? 12 : 0;
-  for (const [score, re] of tiers) if (re.test(n)) return Math.max(45, score - (score >= 80 ? light : 0)) + (m.reasoning ? 2 : 0);
+  const light = /\b(flash|mini|lite|nano|haiku|small)\b/.test(n) ? 12 : 0; // whole words: "gemini" isn't "mini"
+  // Open-weight models that say their size ("32b", "8x7b", "70B"): bigger is stronger within a family tier.
+  const size = /(?:(\d+)x)?(\d+(?:\.\d+)?)b\b/.exec(n);
+  const params = size ? Number(size[2]) * (size[1] ? Number(size[1]) : 1) : 0;
+  const bySize = params ? Math.max(-12, Math.min(14, Math.round(Math.log2(params / 8) * 5))) : 0;
+  for (const [score, re] of tiers) if (re.test(n)) return Math.max(45, score - (score >= 80 ? light : 0) + (score <= 70 ? bySize : Math.min(0, bySize))) + (m.reasoning ? 2 : 0);
   const c = cost(m);
   return (Number.isFinite(c) ? (c >= 15 ? 88 : c >= 5 ? 80 : c >= 1 ? 72 : 62) : 62) + (m.reasoning ? 4 : 0);
 }
@@ -305,4 +309,14 @@ export function isRefusal(message) {
   if (content.some((c) => c.type === 'toolCall')) return false;
   const text = content.filter((c) => c.type === 'text').map((c) => c.text).join('\n').replace(/[\u2018\u2019]/g, "'").trim();
   return text.length > 0 && text.length < 1500 && REFUSAL.test(text);
+}
+
+// Abliterated / uncensored model names (Hugging Face and Ollama naming). You can override any model in Settings.
+export const UNCENSORED_NAME = /abliterat|uncensor|unfilter|unchained|decensor|unaligned|unrestrict|dolphin|heretic|josiefied|\blexi\b|no-?refusals?|nsfw/i;
+
+/** Private mode's order: uncensored models first (strongest first), then normal ones (smartest first). */
+export function tierOrder(list, isUncensored, ctx = {}, rate) {
+  const unc = list.filter((m) => isUncensored(m));
+  const normal = list.filter((m) => !isUncensored(m));
+  return [...rankQuality(unc, ctx, rate), ...rankQuality(normal, ctx, rate)];
 }

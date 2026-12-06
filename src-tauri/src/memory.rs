@@ -21,7 +21,8 @@ pub fn slug(cwd: &str) -> String {
 }
 
 pub fn path(cwd: &str) -> PathBuf {
-    platform::normal_agent_dir().join("sway-memory").join(format!("{}.md", slug(cwd)))
+    // The active mode's folder: private mode keeps its own project memory (as the pi-tools extension does).
+    platform::pi_agent_dir().join("sway-memory").join(format!("{}.md", slug(cwd)))
 }
 
 pub fn get(cwd: &str) -> String {

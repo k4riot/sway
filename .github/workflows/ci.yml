@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         run: Get-ChildItem ui/js/*.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE) { exit 1 } }
       - name: Unit tests (routing, quality check, Autopilot, output)
-        run: node --test --test-force-exit --test-reporter=spec tests/router.test.mjs tests/review.test.mjs tests/autopilot.test.mjs tests/render.test.mjs
+        run: node --test --test-force-exit --test-reporter=spec tests/router.test.mjs tests/review.test.mjs tests/autopilot.test.mjs tests/render.test.mjs tests/private.test.mjs
       - name: Type-check the pi extensions
         shell: pwsh
         run: |

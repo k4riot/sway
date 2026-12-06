@@ -1,9 +1,10 @@
 // Task queue: line up several tasks and Sway works through them one after another, each with the full
 // quality loop. By default it waits for your sign-off before the next one; in unattended mode it moves on
 // when the brain passes the work and leaves the sign-offs for you to review later.
-import { h, toast } from './ui.js';
+import { h, toast, modeKey } from './ui.js';
 
-const KEY = 'sway.queue.v1';
+// Per mode: tasks queued in private mode are never visible in normal mode (and vice versa).
+const KEY = () => modeKey('sway.queue.v1');
 const STATUS = {
   waiting: ['Waiting', 'var(--muted)'],
   running: ['Working', 'var(--c-start)'],
@@ -20,7 +21,7 @@ export class TaskQueue {
     this.items = [];
     this.running = false;
     this.current = null;
-    try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); this.items = (s.items || []).map((i) => (i.status === 'running' ? { ...i, status: 'waiting' } : i)); } catch {}
+    try { const s = JSON.parse(localStorage.getItem(KEY()) || '{}'); this.items = (s.items || []).map((i) => (i.status === 'running' ? { ...i, status: 'waiting' } : i)); } catch {}
     this.#build();
   }
 
@@ -29,7 +30,7 @@ export class TaskQueue {
     return { fresh: q.fresh !== false, unattended: q.unattended === true };
   }
 
-  save() { try { localStorage.setItem(KEY, JSON.stringify({ items: this.items.slice(-100) })); } catch {} this.render(); this.#badge(); }
+  save() { try { localStorage.setItem(KEY(), JSON.stringify({ items: this.items.slice(-100) })); } catch {} this.render(); this.#badge(); }
 
   #badge() {
     const n = this.items.filter((i) => i.status === 'waiting' || i.status === 'running').length;

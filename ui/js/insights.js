@@ -2,12 +2,13 @@
 // the Stats page shows it (and what free and subscription models saved), and the Usage meter
 // shows today's tokens, every account and when each benched model comes back.
 
-import { h, modal, toast } from './ui.js';
+import { h, modal, toast, modeKey } from './ui.js';
 import { keyOf, isFree } from './router.js';
 import { isSubscription } from './modelui.js';
 
-const OUT_KEY = 'sway.outcomes.v1';
-const USE_KEY = 'sway.usage.v1';
+// Per mode: private mode's track record and usage never mix with normal mode's.
+const OUT_KEY = () => modeKey('sway.outcomes.v1');
+const USE_KEY = () => modeKey('sway.usage.v1');
 const day = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || '') || d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or blocked */ } };
@@ -17,7 +18,7 @@ const fmtDur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s 
 const REF = { input: 5, output: 25, name: 'a pay-per-token frontier model' };
 
 export class Insights {
-  constructor(app) { this.app = app; this.out = load(OUT_KEY, {}); this.use = load(USE_KEY, {}); }
+  constructor(app) { this.app = app; this.out = load(OUT_KEY(), {}); this.use = load(USE_KEY(), {}); }
 
   /** One finished task: did the model's work hold up, how long, how many tokens. */
   record(model, { ok, ms = 0, tokens = 0, kind = 'task' } = {}) {
@@ -28,7 +29,7 @@ export class Insights {
     const r = (m.kinds[kind] ||= { ok: 0, fail: 0, ms: 0, tokens: 0, n: 0 });
     ok ? r.ok++ : r.fail++;
     r.n++; r.ms += ms; r.tokens += tokens;
-    save(OUT_KEY, this.out);
+    save(OUT_KEY(), this.out);
   }
 
   /** Tokens and cost per model per day, from every assistant message. */
@@ -42,7 +43,7 @@ export class Insights {
     e.cost += msg.usage.cost?.total || 0;
     // Keep two weeks.
     for (const key of Object.keys(this.use).sort().slice(0, -14)) delete this.use[key];
-    save(USE_KEY, this.use);
+    save(USE_KEY(), this.use);
   }
 
   /** Short track record lines for the brain's prompt (only models with history). */
@@ -103,7 +104,7 @@ export class Insights {
         : h('div.help', { style: { marginTop: '14px' } }, 'No tasks recorded yet. The brain learns from every task it routes: which models finish the job, how fast, and how much they use.'),
       h('div.help', { style: { marginTop: '12px' } }, 'The local brain reads this track record when it picks a model, so routing gets better the more you use Sway.'));
     const m = modal({ title: 'Brain stats', subtitle: 'What each model actually did for you', body, wide: true,
-      footer: [h('button.btn', { on: { click: () => { if (confirm('Clear all recorded stats?')) { this.out = {}; this.use = {}; save(OUT_KEY, {}); save(USE_KEY, {}); m.close(); toast('Stats cleared.', 'info'); } } } }, 'Reset'), h('span.spacer'), h('button.btn.primary', { on: { click: () => m.close() } }, 'Done')] });
+      footer: [h('button.btn', { on: { click: () => { if (confirm('Clear all recorded stats?')) { this.out = {}; this.use = {}; save(OUT_KEY(), {}); save(USE_KEY(), {}); m.close(); toast('Stats cleared.', 'info'); } } } }, 'Reset'), h('span.spacer'), h('button.btn.primary', { on: { click: () => m.close() } }, 'Done')] });
   }
 
   async showUsage() {

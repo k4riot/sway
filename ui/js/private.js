@@ -229,11 +229,11 @@ export class PrivateMode {
         count.textContent = selected.size ? `${selected.size} selected` : 'Pick at least one';
         ok.disabled = !selected.size;
       };
-      const list = groupedChecklist({ models, selected, height: '46vh', badge: (k) => ([...selected][0] === k ? h('span.cap', { style: { marginLeft: '6px', color: 'var(--accent)' } }, 'default') : null), onToggle: (k, on) => { if (on) selected.add(k); else selected.delete(k); sync(); } });
+      const list = groupedChecklist({ models, selected, height: '46vh', badge: (k) => h('span', this.app.isUncensored(k) ? h('span.cap', { style: { marginLeft: '6px', color: '#e07a4f' } }, 'uncensored') : null, [...selected][0] === k ? h('span.cap', { style: { marginLeft: '6px', color: 'var(--accent)' } }, 'default') : null), onToggle: (k, on) => { if (on) selected.add(k); else selected.delete(k); sync(); } });
       let done = false;
       const m = modal({
         title: step ? `${step} · ${title}` : title,
-        subtitle: 'Only these models are offered while you are in private mode. The first one you tick becomes the default. You can change this later in Settings.',
+        subtitle: 'Only these models are used in private mode. Abliterated/uncensored ones (marked) are tried first; tick a few of your smartest normal models too, as the fallback. You can change this later in Settings.',
         wide: true,
         className: 'private-modal',
         body: h('div.modal-body', list.el),
