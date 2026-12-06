@@ -63,3 +63,13 @@ test('"gemini" is not a "mini" model, and Dolphin is not Phi', () => {
   assert.ok(capability({ provider: 'google', id: 'gemini-3.8-flash' }) < capability({ provider: 'google', id: 'gemini-4-neon' }));
   assert.ok(capability({ provider: 'openai', id: 'gpt-5-mini' }) < capability({ provider: 'openai', id: 'gpt-5.6-sol' }));
 });
+
+test('a model your account can\'t use is benched for a day, not retried every few minutes', async () => {
+  const { isUnavailableModel } = await import('../ui/js/router.js');
+  const codex = 'OpenAI API error (400): {"type":"invalid_request_error","code":"model_not_found","message":"The \'gpt-5.5-pro\' model is not supported when using Codex with a ChatGPT account.","subreason":"model_not_in_accessible_catalog"}';
+  assert.equal(isUnavailableModel(codex), true);
+  assert.equal(retryAfterMs(codex), 24 * H);
+  assert.equal(isUnavailableModel('404 The model `claude-9` does not exist or you do not have access to it.'), true);
+  assert.equal(isUnavailableModel('500 Internal server error'), false);
+  assert.equal(isUnavailableModel('429 rate limit exceeded, retry after 30s'), false);
+});

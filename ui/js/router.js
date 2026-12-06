@@ -201,6 +201,11 @@ export function isAccountLimit(message) {
   return /daily|per day|today|monthly|quota|free requests|credit|billing|insufficient|balance|exhausted|plan limit|usage limit|refill|resets? at/i.test(String(message || ''));
 }
 
+/** The model isn't available to this account at all: unknown model, not in your plan's catalog, no access. */
+export function isUnavailableModel(message) {
+  return /model_not_found|model_not_in_accessible_catalog|not supported when using|(?:do(?:es)? not|don'?t) have access to (?:the )?model|model[^.\n]{0,60}\b(?:does not exist|not found|is not available|isn'?t available|not supported)|unknown model|invalid model|no such model|not_found_error[^.\n]{0,40}model/i.test(String(message || ''));
+}
+
 /** Errors worth failing over on (vs. user aborts or bad requests that every model would hit). */
 export function isFailoverError(message) {
   // Like OmniRoute, fail over on any provider error except a deliberate abort.
@@ -276,6 +281,9 @@ export function errorKind(message) {
  *  "refill at 05:30 IST (00:00 UTC)") -> ms, clamped. */
 export function retryAfterMs(message) {
   const text = String(message || '');
+  // Not available on this account or plan at all (e.g. a Pro-only model through a ChatGPT login): retrying
+  // won't help, so bench it for a day (longer each time it happens again; see markFailed).
+  if (isUnavailableModel(text)) return 24 * 3600e3;
   // Out of credit / payment required: won't clear until someone tops up, so bench for hours.
   if (/\b402\b|payment required|insufficient[_ ](balance|quota|credit|funds)|top ?up|add credit|prepaid balance|credits? (?:are |is )?required|credits_required|buy (?:usage )?credits|included[_ ]allowance/i.test(text)) return 6 * 3600e3;
   // An absolute reset time in UTC: wait until it next comes round.

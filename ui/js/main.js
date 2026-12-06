@@ -32,7 +32,7 @@ import { PluginsView } from './plugins.js';
 import { GraphView } from './graphify.js';
 import { LiveView } from './live.js';
 import { Autopilot } from './autopilot.js';
-import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, rankQuality, retryAfterMs, isFree, tierOrder, UNCENSORED_NAME } from './router.js';
+import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, rankQuality, retryAfterMs, isFree, tierOrder, UNCENSORED_NAME, isUnavailableModel } from './router.js';
 // Sway's own follow-up prompts (retries, hand-offs, advisor) carry this tag so the chat shows them as a compact
 // line instead of as if you'd typed them.
 const SWAY_NOTE = '[Sway] ';
@@ -1232,6 +1232,7 @@ class App {
     if (kind === 'length') this.transcript.routeNote(`${failedName} ran out of room → continuing with ${nextName}`, 'its context window is full', 'warn');
     else if (kind === 'refusal') this.transcript.routeNote(`${failedName} declined → trying ${nextName}`, `the next task goes back to ${failedName}`, 'warn');
     else if (kind === 'limit') this.transcript.routeNote(`${failedName} hit a limit → switched to ${nextName}`, `back to ${failedName} ${when}${this.router.members(route, models).some((m) => keyOf(m) === keyOf(next)) ? '' : ' · your list is out, so using another connected model'}`, 'warn');
+    else if (isUnavailableModel(detail)) this.transcript.routeNote(`${failedName} isn't available on your account → continuing with ${nextName}`, `skipped for a day (${failedName} won't be tried again before then)`, 'warn');
     else this.transcript.routeNote(`${failedName} failed → continuing with ${nextName}`, String(detail).slice(0, 140), 'warn');
     // Only say "continue" if the failed model actually did something; otherwise this is a clean start, and
     // continuation wording sends the new model hunting for work that doesn't exist.

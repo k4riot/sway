@@ -37,6 +37,8 @@ the risky code reviewed, and an automated test suite added so these stay fixed.
 - **Private mode leaked into normal mode.** Tasks queued in private mode (with their full text) showed in normal
   mode's queue, private usage counted in normal mode's stats, and project memory and the browser profile were shared.
   Each is now separate.
+- **Models your account can't use were retried again and again** (e.g. "gpt-5.5-pro is not supported when using
+  Codex with a ChatGPT account"). They're now skipped for a day, longer if it keeps happening, and the chat says why.
 - **Model strength was misjudged:** every Gemini model was treated as a small "mini" model, Dolphin models were
   scored as Phi, and a model's size (8B vs 70B) was ignored. Routing now ranks them properly.
 - **The sidebar could start hidden** after the narrow-window change, depending on startup timing.
