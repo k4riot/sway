@@ -630,6 +630,12 @@ async fn graphify_hook(cwd: String, on: bool) -> Result<(), String> {
     graphify::hook(&cwd, on)
 }
 
+/// Creates an empty ~/Projects folder for the first-run starter task and returns it.
+#[tauri::command]
+fn quickstart_folder(name: String) -> Result<String, String> {
+    plugins::quickstart_folder(&name)
+}
+
 /// Anthropic's official Claude plugin marketplace, read live from GitHub (cached).
 /// Clones one of Anthropic's starter repos into ~/Projects and returns its folder.
 #[tauri::command]
@@ -1300,6 +1306,7 @@ fn main() {
             pc_profile,
             ollama_ensure,
             clone_starter,
+            quickstart_folder,
             voice_type,
         ])
         .build(tauri::generate_context!())

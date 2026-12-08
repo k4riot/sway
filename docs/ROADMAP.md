@@ -14,17 +14,18 @@ Goal: people download Sway, get a first win in a minute, and tell others. The pi
 - [x] Repo description updated to the pitch
 - [x] Demo GIF at the top of the README (docs/demo.gif, docs/demo.mp4 for social posts)
 - [ ] Longer 60-second video for YouTube/TikTok
-- [ ] First win in 60 seconds: free models picked by default and a sample task ready, providers screen after
+- [x] First win in 60 seconds: Quick start (one sign-in, a ready-made first task; providers screen after)
 - [ ] Mac and Linux builds: built by the release workflow (beta), need testing
 - [ ] Check the one-click update flow works from 1.0.1 to the next release
 
 ## Phase 2: features other apps have that Sway is missing
-- [ ] Parallel agents: several tasks at once, each in its own git worktree, on one board
-- [ ] Compare models: one task on 2-4 models side by side, merge the best
+- [x] Parallel agents (already in Sway: `/swarm`, each agent in its own git worktree)
+- [x] Voice input (already in Sway: mic button or Ctrl+Shift+Space)
+- [x] Second-model review (already in Sway: Routing → Failover → Advisor)
+- [ ] Compare models: one task on 2-4 models side by side, keep the best
 - [ ] Review flow: diff review with line comments, one-click GitHub pull request
 - [ ] Scheduled tasks ("every morning, fix failing tests")
 - [ ] Phone remote: start and check tasks from a phone
-- [ ] Voice input
 
 ## Phase 3: features only Sway has
 - [ ] **Night shift:** queue tasks before bed; when free quotas run out, wait for the reset and keep going; wake

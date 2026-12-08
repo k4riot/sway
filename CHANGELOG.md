@@ -2,6 +2,15 @@
 
 All notable changes to Sway. The newest changes are at the top.
 
+## Unreleased
+
+### Added
+- **Quick start: a first win in about a minute.** The first screen after install is no longer a wall of providers
+  and a six-step tour. Sign in once with an account you already have (GitHub, free with Copilot's free plan, or a
+  Claude or ChatGPT subscription), and Sway picks a good model from it and offers three ready-made first tasks (a
+  mini game, a personal website, a handy tool) that it builds in a fresh project folder and opens for you. API keys,
+  gateways and local models are one click away ("More ways"); the full tour is still `/setup`.
+
 ## 1.0.1 · 2026-12-07
 
 ### Fixed

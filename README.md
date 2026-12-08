@@ -155,9 +155,13 @@ them all behind one fast, native, good-looking app:
   rebuilt as proper dialogs. Extension commands, prompt templates and skills work natively.
 - **Same sessions as the terminal**: `/gui` in terminal pi moves the session into Sway; terminal mode moves it back.
 
-### 🔌 Connect providers
-Sway opens on a **Welcome / Connect providers** screen the first time you launch it (and any time from
-Settings → Providers or `/providers`):
+### 🚀 Quick start, then providers
+The first time you open Sway, **Quick start** gets you to a first result in about a minute: sign in once with an
+account you already have (**GitHub**, free with Copilot's free plan, or **Claude** or **ChatGPT**), then pick a
+ready-made first task (a mini game, a personal website or a handy tool) and watch Sway build and open it.
+
+Everything else lives on the **Connect providers** screen (Settings → Providers or `/providers`, or "More ways" on
+Quick start):
 
 - **Subscriptions**: sign in with **Claude Pro/Max**, **ChatGPT Plus/Pro** or **GitHub Copilot**. No API key needed.
 - **API keys** for **Anthropic, OpenAI, Google Gemini, OpenRouter, xAI, Groq, Mistral, DeepSeek, Cerebras, Z.AI,
@@ -349,7 +353,7 @@ MCP server you use in terminal pi works the same way here, with the same session
    SmartScreen may say it "protected your PC": click **More info → Run anyway**. The code is all here to read.
 2. Open Sway. The first time, it sets up the free pi coding agent for you (and a private copy of Node.js if you don't
    have it) in a small window. It takes about a minute and changes nothing else on your PC.
-3. Sway opens on **Connect providers**. Add your subscriptions, keys or local models and you're done.
+3. Sway opens on **Quick start**: sign in once (GitHub works free), pick a first task, and watch it build.
 
 Sway installs and updates its pi extensions by itself on every launch, so `/gui` in terminal pi works straight away.
 
@@ -369,8 +373,8 @@ cd sway
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-On first launch Sway opens on the **Connect providers** screen so you can add your subscriptions, keys and local
-models straight away.
+On first launch Sway opens on **Quick start**: one sign-in and a ready-made first task. Subscriptions, API keys and
+local models are on the **Connect providers** screen ("More ways").
 
 The installer builds Sway, installs it to `%LOCALAPPDATA%\Programs\pi-app`, adds Start Menu and Desktop shortcuts,
 installs the companion pi extensions, and adds a tiny `pi` shim so `pi app` opens Sway (every other `pi …` command

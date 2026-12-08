@@ -24,6 +24,7 @@ const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0,
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
+import { QuickStart } from './quickstart.js';
 import { brainPick, brainFollowUp, brainReview, brainAnswer, BRAIN_DEFAULT, hardChecks } from './localbrain.js';
 import { Swarm } from './swarm.js';
 import { Rewind } from './rewind.js';
@@ -87,6 +88,7 @@ class App {
     this.swarm = new Swarm(this);
     this.launcher = new TerminalLauncher(this);
     this.connect = new ConnectView(this);
+    this.quickstart = new QuickStart(this);
     this.pluginsView = new PluginsView(this);
     this.applySettings(this.settings);
     this.renderRoutingButton();
@@ -119,8 +121,8 @@ class App {
     if (switched) await this.start({ cwd: switched.cwd || this.launch.cwd, session: null, resumeLatest: false });
     else await this.start({ cwd: this.launch.cwd, session: this.launch.session, resumeLatest: this.launch.resumeLatest });
     if (this.isPrivate) await this.#enforcePrivateModel();
-    // First launch after install: start on "Connect providers".
-    if (!this.settings.setupDone && !this.isPrivate) { this.connect.show({ firstRun: true }); return; }
+    // First launch after install: one sign-in, then a ready-made first task (Quick start).
+    if (!this.settings.setupDone && !this.isPrivate) { this.quickstart.show(); return; }
     if (switched?.welcome) toast('Private mode is ready. Chats, Pi Brain memory and settings here are kept apart from normal mode.', 'success', { timeout: 7000 });
     else if (switched) toast(this.isPrivate ? 'Private mode' : 'Back in normal mode', 'info', { timeout: 1800 });
     this.composer.focus();

@@ -1727,3 +1727,29 @@ button.pm-tier:hover { border-color: var(--accent); color: var(--text); }
    (its state is in the colour, the animation and the tooltip). */
 :root[data-private] .ap-btn { padding: 0 6px; margin-left: 6px; }
 :root[data-private] .ap-btn .ap-label { display: none; }
+
+/* ------------------------------------------------------------------ Quick start (first run) */
+.qs-inner { max-width: 920px; padding-top: 56px; }
+.qs-hero { margin-bottom: 26px; }
+.qs-hero h1 { font-size: 30px; }
+.qs-ways, .qs-tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.qs-way, .qs-task {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; text-align: left; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 16px; padding: 18px 18px 16px; color: var(--text); font: inherit;
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+  transition: border-color .14s var(--ease), transform .14s var(--ease), background .14s var(--ease);
+}
+.qs-way:hover:not(:disabled), .qs-task:hover { border-color: var(--border-strong); background: var(--panel-2); transform: translateY(-1px); }
+.qs-way:disabled { opacity: .45; cursor: default; }
+.qs-way.waiting { border-color: color-mix(in srgb, var(--ok, #22c55e) 45%, var(--border)); }
+.qs-way-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.qs-way-top b { font-size: 16px; font-weight: 650; }
+.qs-way-sub, .qs-task span:not(.qs-task-ico) { color: var(--muted); font-size: 13px; line-height: 1.45; }
+.qs-go { margin-top: auto; padding-top: 6px; font-size: 13px; font-weight: 600; color: var(--link); }
+.qs-wait { margin-top: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.qs-task b { font-size: 15.5px; font-weight: 650; }
+.qs-task-ico { font-size: 26px; line-height: 1; }
+.qs-model { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: -8px 0 18px; font-size: 13.5px; color: var(--text-2); }
+.qs-model-note { color: var(--muted); font-size: 12.5px; }
+.qs-more { display: flex; align-items: center; gap: 18px; margin: 26px 0 40px; }
+.qs-skip { color: var(--muted); }

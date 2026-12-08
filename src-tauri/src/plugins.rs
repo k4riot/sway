@@ -745,8 +745,31 @@ mod tests {
         assert!(!valid_repo("a/b/c"));
         assert!(!valid_repo("../x"));
         assert!(valid_subpath("plugins/frontend-design"));
+        assert!(quickstart_folder("../x").is_err());
+        assert!(quickstart_folder("a/b").is_err());
+        assert!(quickstart_folder("").is_err());
+        assert!(quickstart_folder(".hidden").is_err());
         assert!(!valid_subpath("../etc"));
     }
+}
+
+/// A fresh, empty folder for a first project: ~/Projects/<name>, or <name>-2, -3... when that one already has
+/// files in it. The name is limited to letters, digits, spaces, dots, dashes and underscores.
+pub fn quickstart_folder(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > 60 || name.starts_with('.') || !name.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c)) {
+        return Err("Unsupported folder name".into());
+    }
+    let root = platform::home_dir().join("Projects");
+    for n in 1..100 {
+        let dest = if n == 1 { root.join(name) } else { root.join(format!("{name}-{n}")) };
+        let empty = fs::read_dir(&dest).map(|mut d| d.next().is_none()).unwrap_or(true);
+        if !dest.exists() || (dest.is_dir() && empty) {
+            fs::create_dir_all(&dest).map_err(|e| format!("Couldn't create {}: {e}", dest.display()))?;
+            return Ok(dest.to_string_lossy().into_owned());
+        }
+    }
+    Err("Too many folders with that name in Projects".into())
 }
 
 /// Anthropic's starter repos that are a head start rather than a plugin.
