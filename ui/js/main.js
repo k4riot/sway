@@ -27,6 +27,7 @@ import { Compare } from './compare.js';
 import { Scheduler } from './schedule.js';
 import { FindBar, Pins, SelectionAsk } from './chatplus.js';
 import { WorkLight, roomWords } from './worklight.js';
+import { showPalette, showShortcuts, applyProjectPrefs } from './prefs.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
@@ -1790,6 +1791,7 @@ class App {
     this.firstUserText = null;
     this.progress.reset();
     await this.restart({ cwd: path });
+    applyProjectPrefs(this).catch(() => {});
   }
 
   /** Opens a tool from the terminal-mode launcher. pi takes over the session; others run alongside. */
@@ -1919,8 +1921,13 @@ class App {
   applySettings(s) {
     setSubscriptionProviders(s.subscriptionProviders || ['anthropic', 'openai', 'openai-codex']);
     const theme = s.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : (s.theme || 'dark');
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.style.setProperty('--fs', `${s.fontSize || 14}px`);
+    // High contrast builds on the dark theme with stronger text and borders.
+    document.documentElement.dataset.theme = s.theme === 'contrast' ? 'dark' : theme;
+    document.documentElement.classList.toggle('hc', s.theme === 'contrast');
+    document.documentElement.style.setProperty('--fs', `${(s.fontSize || 14) - (s.density === 'compact' ? 1 : 0)}px`);
+    const fonts = { system: '', serif: 'Georgia, "Iowan Old Style", "Palatino Linotype", serif', mono: '"Cascadia Code", "JetBrains Mono", Consolas, monospace', rounded: '"Nunito", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif' };
+    if (fonts[s.uiFont]) document.documentElement.style.setProperty('--font-ui', fonts[s.uiFont]); else document.documentElement.style.removeProperty('--font-ui');
+    document.body.classList.toggle('compact', s.density === 'compact');
     document.body.classList.toggle('hide-thinking', s.showThinking === false);
     // In a narrow window the sidebar starts hidden (it slides over the chat when opened); that isn't saved.
     document.body.classList.toggle('sb-hidden', s.sidebarOpen === false || !!(this.narrow?.matches && !this.sbPeek));
@@ -2001,7 +2008,8 @@ class App {
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       const run = (fn) => { e.preventDefault(); fn(); };
-      if (mod && !e.shiftKey && k === 'k') return run(() => { this.composer.setText('/', true); this.composer.input.dispatchEvent(new Event('input')); });
+      if (mod && !e.shiftKey && k === 'k') return run(() => showPalette(this));
+      if (mod && (e.key === '/' || e.key === '?')) return run(() => showShortcuts());
       if (mod && !e.shiftKey && k === 'n') return run(() => this.newSession());
       if (mod && !e.shiftKey && k === 'r') return run(() => pickSession(this));
       if (mod && !e.shiftKey && k === 'l') return run(() => pickModel(this));
@@ -2020,6 +2028,9 @@ class App {
         // A drawer (Activity, Queue) already used this Esc: don't also stop the run.
         if (e.defaultPrevented || e.target.closest?.('textarea, input, select')) return;
         // Close the floating panel first; Esc only stops a run when there's nothing left to close.
+        if (document.querySelector('.find-bar')) return run(() => this.find?.close());
+        if (this.compare?.view?.isConnected) return run(() => this.compare.hide());
+        if (this.launcher?.open) return run(() => this.launcher.close());
         if (this.live?.open) return run(() => this.live.toggle(false));
         if (this.progress?.isOpen) return run(() => this.progress.toggle());
         if (this.state.isStreaming) return run(() => this.abort());

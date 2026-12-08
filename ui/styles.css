@@ -1916,3 +1916,27 @@ button.pm-tier:hover { border-color: var(--accent); color: var(--text); }
 .turn-files div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 6px; }
 .turn-files .add { color: var(--ok); } .turn-files .del { color: var(--err); }
 .turn-diff .diff { max-height: 56vh; }
+
+/* High contrast, compact density, shortcut sheet, project settings ------------------- */
+.hc[data-theme="dark"], .hc [data-theme="dark"] {
+  --bg: #000; --bg-elev: #0a0a0a; --bg-sidebar: #000; --panel: #0d0d0d; --panel-2: #141414;
+  --hover: #222; --active: #2c2c2c; --border: #6b6b6b; --border-strong: #9a9a9a;
+  --text: #fff; --text-2: #f0f0f0; --muted: #d0d0d0; --faint: #b5b5b5; --link: #9cc4ff;
+  --code-bg: #000; --user-bg: #1a1a1a; --ok: #5cff9d; --warn: #ffd84d; --err: #ff8080; --info: #9cc4ff;
+}
+.hc :focus-visible { outline: 2px solid #ffd84d !important; outline-offset: 2px; }
+body.compact .msg { margin-bottom: 12px; }
+body.compact .bubble, body.compact .a-body { line-height: 1.45; }
+body.compact .tool { margin: 4px 0; }
+.kb-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+.kb-h { font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.kb-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 0; font-size: 13px; color: var(--text-2); border-bottom: 1px solid var(--border); }
+.kb-keys { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.kb-keys i { font-style: normal; color: var(--faint); font-size: 11px; }
+kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border-strong); border-bottom-width: 2px; background: var(--panel-2); font: 11.5px/1.6 var(--font-mono); color: var(--text); text-align: center; }
+.pp-body { display: grid; gap: 8px; }
+.pp-h { font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
+.pp-h small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.pp-model, .pp-note { font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); }
+.pp-note { font-family: var(--font-mono); font-size: 12.5px; resize: vertical; }
+.pp-tip { color: var(--faint); font-size: 12px; }

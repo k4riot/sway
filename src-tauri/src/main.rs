@@ -343,6 +343,53 @@ async fn swarm_merge(cwd: String, id: String, base: String) -> Result<gitops::Me
     blocking(move || gitops::worktree_merge(Path::new(&cwd), &id, &base)).await
 }
 
+/// Project instructions: the AGENTS.md in the project folder, which pi reads at the start of every chat there.
+#[tauri::command]
+fn project_note_read(cwd: String) -> Result<String, String> {
+    let p = Path::new(&cwd).join("AGENTS.md");
+    if !p.exists() {
+        return Ok(String::new());
+    }
+    std::fs::read_to_string(&p).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn project_note_write(cwd: String, text: String) -> Result<(), String> {
+    let dir = Path::new(&cwd);
+    if !dir.is_dir() {
+        return Err("That folder doesn't exist".into());
+    }
+    let p = dir.join("AGENTS.md");
+    if text.trim().is_empty() {
+        if p.exists() {
+            std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    std::fs::write(&p, text).map_err(|e| e.to_string())
+}
+
+/// Settings export/import: only .json files, picked by you in a file dialog.
+#[tauri::command]
+fn settings_file_write(path: String, text: String) -> Result<(), String> {
+    if !path.to_lowercase().ends_with(".json") {
+        return Err("Settings are saved as a .json file".into());
+    }
+    std::fs::write(&path, text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn settings_file_read(path: String) -> Result<String, String> {
+    if !path.to_lowercase().ends_with(".json") {
+        return Err("Pick a .json settings file".into());
+    }
+    let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+    if meta.len() > 2_000_000 {
+        return Err("That file is too big to be a Sway settings file".into());
+    }
+    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
 /// Files changed (with the diff) since a rewind checkpoint.
 #[tauri::command]
 async fn checkpoint_patch(cwd: String, id: String) -> Result<gitops::WorktreeDiff, String> {
@@ -1275,6 +1322,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        // Remembers the window's size, position and maximized state between launches.
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(state)
         .setup(|app| {
             // Tray icon: shows what Sway is doing (working / done / needs you) and brings the window back.
@@ -1401,6 +1450,10 @@ fn main() {
             swarm_diff,
             project_files,
             checkpoint_patch,
+            project_note_read,
+            project_note_write,
+            settings_file_write,
+            settings_file_read,
             autostart_get,
             set_tray_state,
             autostart_set,
