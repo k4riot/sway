@@ -21,6 +21,7 @@ import { TaskQueue } from './queue.js';
 import { openSetup } from './setup.js';
 
 const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+import { handoffTitle } from './handoff.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
@@ -1974,7 +1975,7 @@ function firstUserText(messages) {
   for (const m of messages || []) {
     if (m.role !== 'user') continue;
     const t = typeof m.content === 'string' ? m.content : (m.content || []).find((b) => b.type === 'text')?.text;
-    if (t) { const s = (/^\[Sway Autopilot\] [\s\S]*?"{3}\n([\s\S]*?)\n"{3}/.exec(t)?.[1] || t).replace(/\s+/g, ' ').trim(); return s.length > 70 ? s.slice(0, 67) + '…' : s; }
+    if (t) { const s = (handoffTitle(t) || /^\[Sway Autopilot\] [\s\S]*?"{3}\n([\s\S]*?)\n"{3}/.exec(t)?.[1] || t).replace(/\s+/g, ' ').trim(); return s.length > 70 ? s.slice(0, 67) + '…' : s; }
   }
   return null;
 }

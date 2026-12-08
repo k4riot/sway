@@ -423,6 +423,20 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
           { name: 'databricks', description: 'Databricks skills for the CLI, Apps, Lakebase and Model Serving', category: 'database', author: 'Databricks', repo: 'databricks/databricks-agent-skills', path: '' },
         ];
         case 'install_github_plugin': await new Promise((r) => setTimeout(r, 400)); return { skills: ['frontend-design'], prompts: [], mcpServers: [] };
+        case 'pty_start': {
+          const id = (window.__mockPty = (window.__mockPty || 0) + 1);
+          const say = (data, ms) => setTimeout(() => emit('pty-data', { id, data }), ms);
+          say(`\x1b[1m${args.tool || 'pi'}\x1b[0m mock terminal in ${args.cwd}\r\n> `, 50);
+          if (args.tool === 'claude') {
+            say('add a dark mode toggle to the settings page\r\n\x1b[2m● Reading settings.html…\x1b[0m\r\n● Editing styles.css\r\n', 900);
+            say('\x1b[33m  ⎿  Claude usage limit reached. Your limit will reset at 3pm (Europe/London).\x1b[0m\r\n> ', window.__mockLimitMs ?? 6500);
+          }
+          return id;
+        }
+        case 'pty_write': setTimeout(() => emit('pty-data', { id: args.id, data: args.data === '\r' ? '\r\n> ' : args.data }), 0); return null;
+        case 'pty_resize': return null;
+        case 'pty_kill': setTimeout(() => emit('pty-exit', { id: args.id, code: 0 }), 50); return null;
+        case 'agent_transcript': return args.tool === 'claude' ? 'User: add a dark mode toggle to the settings page\n\nAgent: On it.\n[used Edit: {"file_path":"styles.css"}]' : '';
         case 'list_tools': return [
           { id: 'pi', name: 'pi', maker: 'Earendil', path: 'C:\\Users\\dev\\.pi\\agent\\bin\\pi.cmd', privateIsolated: true, custom: false },
           { id: 'codex', name: 'Codex CLI', maker: 'OpenAI', path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', privateIsolated: true, custom: false },

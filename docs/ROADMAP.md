@@ -30,8 +30,8 @@ Goal: people download Sway, get a first win in a minute, and tell others. The pi
 ## Phase 3: features only Sway has
 - [x] **Night shift:** queue tasks before bed; when free quotas run out, wait for the reset and keep going; wake
       up to tested results and a "$0 spent" receipt
-- [ ] **Automatic hand-off:** when Claude Code or Codex hits its limit mid-task, move the live session to another
-      agent and keep working, with no command to type
+- [x] **Automatic hand-off:** when Claude Code, Codex or another CLI hits its limit mid-task, Sway takes the task
+      over in the chat with that agent's conversation and keeps working, with no command to type
 - [ ] **Real leaderboard:** which free model actually does best on your own code, plus an opt-in community board
       by task type, posted weekly
 - [ ] **Highlight reels:** one click turns a finished build into a 30-second video for TikTok/X/Shorts, with a

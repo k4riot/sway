@@ -12,6 +12,7 @@ mod models_cfg;
 mod platform;
 mod plugins;
 mod graphify;
+mod handoff;
 mod gitops;
 mod swarm;
 mod workflows;
@@ -628,6 +629,12 @@ async fn graphify_ask(cwd: String, kind: String, args: Vec<String>) -> Result<St
 #[tauri::command]
 async fn graphify_hook(cwd: String, on: bool) -> Result<(), String> {
     graphify::hook(&cwd, on)
+}
+
+/// Hand-off: the latest conversation a terminal-mode agent (Claude Code, Codex) had in this folder, as text.
+#[tauri::command]
+async fn agent_transcript(tool: String, cwd: String) -> String {
+    tauri::async_runtime::spawn_blocking(move || handoff::transcript(&tool, &cwd)).await.unwrap_or_default()
 }
 
 /// Night shift: keeps the PC awake while queued work is waiting for a quota reset. Returns whether it's held.
@@ -1314,6 +1321,7 @@ fn main() {
             clone_starter,
             quickstart_folder,
             keep_awake,
+            agent_transcript,
             voice_type,
         ])
         .build(tauri::generate_context!())

@@ -40,7 +40,8 @@ subscriptions, free models and local models together so you rarely pay a cent.
 
 ## 🆕 What's new
 
-**Latest:** ♾️ **Chats that never end**: no more constant compacting on small models, and the full history stays
+**Latest:** 🔀 **Automatic hand-off**: when Claude Code or Codex hits its usage limit in terminal mode, Sway carries
+on with the same task in the chat · 🌙 **Night shift** · 🚀 **Quick start** · ♾️ **Chats that never end**: no more constant compacting on small models, and the full history stays
 searchable · 📦 **One-click setup**: the installer now sets up Node.js and pi by itself · **1.0.0:** ♾️ **Autopilot**: switch it on, answer an in-depth interview about what you want, then walk away while
 Sway builds, tests, looks at and keeps improving the work until you turn it off · ✅ every result is **checked against
 what you asked** (and visual work is actually looked at) before it counts as done · ⚡ faster, right-first-time work ·
@@ -242,6 +243,13 @@ and it opens inside the app, in your current project folder.
 
 Sway searches your PATH plus the usual npm, bun, cargo, `.local`, WinGet, scoop, pnpm and Volta folders, so CLIs
 show up even when your PATH is out of date. Anything else can be added with **Add a tool**.
+
+**🔀 Automatic hand-off.** When a CLI prints that it hit its usage limit ("Claude usage limit reached", "You've hit
+your usage limit", quota exceeded…), Sway shows a short countdown and then carries on with the same task in the chat,
+where routing can use every model you have. It hands over that agent's own conversation (Sway reads Claude Code's and
+Codex's session files for the folder) plus the last screen of the terminal, and the next model checks `git status`
+and the diff before continuing, so a half-finished edit isn't trusted blindly. **Stay here** cancels it, the
+**Hand off** button does it any time, and the switch on the Terminal mode screen turns it off.
 
 ### ♾️ Autopilot: hand it the whole job
 - **One switch** next to the Sway logo. Describe what you want and Sway **interviews you in depth** first, one

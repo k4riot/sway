@@ -17,6 +17,13 @@ All notable changes to Sway. The newest changes are at the top.
   to review and needing attention, how long it waited, which models did the work, and the extra cost (pay-as-you-go
   keys only; free models and subscriptions count as $0).
 
+- **Automatic hand-off between agents.** When Claude Code, Codex, Gemini CLI or another CLI in terminal mode says it
+  hit its usage limit, Sway counts down a few seconds and carries on with the same task in the chat, using any model
+  you have. It hands over the agent's conversation (read from Claude Code's and Codex's own session files, in
+  private mode from their private copies) and the last screen of the terminal, and tells the next model to check the
+  real state of the files first. "Stay here" cancels it; a **Hand off** button in the terminal bar does it on demand;
+  a switch on the Terminal mode screen turns it off. Hand-off chats are titled after the task (↪ …).
+
 ### Fixed
 - An unattended queue no longer hangs when no model is available at all: the task is marked as needing attention
   (or, with Night shift, waits for the reset).

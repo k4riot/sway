@@ -69,6 +69,9 @@ export class TerminalLauncher {
         h('button.btn.sm', { title: 'Look for newly installed CLIs', on: { click: () => this.refresh() } }, 'Rescan'),
         h('button.icon-btn', { title: 'Close (Esc)', html: ICONS.x, on: { click: () => this.close() } })),
       this.grid,
+      h('label.tl-handoff', { title: 'When Claude Code, Codex or another CLI says it hit its usage limit, Sway closes it and carries on with the same task in the chat, handing over its conversation' },
+        h('input', { type: 'checkbox', checked: this.app.settings.autoHandoff !== false, on: { change: (e) => this.app.updateSettings({ autoHandoff: e.target.checked }) } }),
+        h('span', h('b', 'Auto hand-off'), ': when a CLI hits its usage limit, Sway takes the task over in the chat')),
       h('div.tl-foot', this.app.isPrivate
         ? 'Private mode: tools marked "private" keep their own history here; the others share theirs with normal mode.'
         : 'Shortcut: press 1–9 to open a tool. pi takes over the current chat; it comes back when you type /gui or exit.'));
