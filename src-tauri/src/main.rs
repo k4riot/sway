@@ -686,22 +686,39 @@ fn pi_install_package(state: State<'_, AppState>, spec: String) -> Result<(), St
     }
 }
 
-/// Opens a console that installs the pi coding agent with npm (first-run helper).
+/// First-run setup, embedded so the release installer needs nothing else: installs Node.js (a portable copy,
+/// only if it's missing) and the pi coding agent, then records where pi is so Sway finds it without a restart.
+#[cfg(windows)]
+const SETUP_PI_PS1: &str = include_str!("../../scripts/setup-pi.ps1");
+
+/// Opens a console that runs the one-time setup (Node.js if needed, then pi). No admin rights needed.
 #[tauri::command]
 fn install_pi() -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        std::process::Command::new("cmd.exe")
-            .args(["/d", "/k", "echo Installing the pi coding agent... && npm install -g @earendil-works/pi-coding-agent && echo. && echo Done. Close this window and click Try again in Sway."])
+        let script = std::env::temp_dir().join("sway-setup-pi.ps1");
+        // A BOM makes Windows PowerShell read the script as UTF-8.
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(SETUP_PI_PS1.as_bytes());
+        std::fs::write(&script, bytes).map_err(|e| format!("Couldn't write the setup script: {e}"))?;
+        let app_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .map(|p| clean_path(&p))
+            .unwrap_or_default();
+        std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script)
+            .args(["-AppDir", app_dir.as_str()])
             .creation_flags(platform::CREATE_NEW_CONSOLE)
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("Couldn't open a console: {e}"))
+            .map_err(|e| format!("Couldn't start the setup: {e}"))
     }
     #[cfg(not(windows))]
     {
-        Err("Run: npm install -g @earendil-works/pi-coding-agent".into())
+        Err("Install Node.js, then run: npm install -g @earendil-works/pi-coding-agent".into())
     }
 }
 

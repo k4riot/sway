@@ -32,7 +32,7 @@ import { PluginsView } from './plugins.js';
 import { GraphView } from './graphify.js';
 import { LiveView } from './live.js';
 import { Autopilot } from './autopilot.js';
-import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, rankQuality, retryAfterMs, isFree, tierOrder, UNCENSORED_NAME, isUnavailableModel } from './router.js';
+import { Router, keyOf, isFailoverError, STRATEGIES, errorKind, isRefusal, isAccountLimit, rankBest, rankQuality, retryAfterMs, isFree, tierOrder, UNCENSORED_NAME, isUnavailableModel, fitsContext } from './router.js';
 // Sway's own follow-up prompts (retries, hand-offs, advisor) carry this tag so the chat shows them as a compact
 // line instead of as if you'd typed them.
 const SWAY_NOTE = '[Sway] ';
@@ -283,14 +283,36 @@ class App {
       h('span', { html: ICONS.warning }),
       h('h2', notFound ? 'pi is not installed (or not on PATH)' : "pi couldn't start"),
       h('p', message),
-      notFound ? h('p', 'Sway runs on the free, open-source pi coding agent. Install it with Node.js (', h('a', { href: 'https://nodejs.org' }, 'nodejs.org'), '):', h('br'), h('code', 'npm install -g @earendil-works/pi-coding-agent'), h('br'), 'then click Try again, or point Settings at your pi executable.') : null,
-      tail ? h('pre', tail) : null,
+      notFound ? h('p', 'Sway runs on the free, open-source pi coding agent. Sway is setting it up for you now (one time, about a minute, no admin rights needed): a small window shows the progress, and Sway starts by itself when it\'s done.') : null,
+      tail && !notFound ? h('pre', tail) : null,
       h('div.row',
         h('button.btn', { on: { click: () => openSettings(this) } }, 'Settings'),
-        notFound ? h('button.btn', { on: { click: () => invoke('install_pi').catch((e) => toast(String(e), 'error')) } }, 'Install pi for me') : null,
+        notFound ? h('button.btn', { on: { click: () => this.#setupPi(true) } }, 'Run setup again') : null,
         h('button.btn.primary', { on: { click: () => this.start({ cwd: this.state.cwd || this.launch.cwd, session: this.state.sessionFile || this.launch.session }) } }, 'Try again')));
     this.transcript.clear();
     this.transcript.el.append(card);
+    if (notFound) this.#setupPi(false);
+  }
+
+  /** First run without pi: run the one-time setup (Node.js if missing, then pi) and start as soon as pi exists. */
+  #setupPi(force) {
+    let ran = false;
+    try { ran = sessionStorage.getItem('sway-setup-ran') === '1'; } catch {}
+    if (ran && !force) return;
+    try { sessionStorage.setItem('sway-setup-ran', '1'); } catch {}
+    this.setStatus('Setting up pi…', 'busy');
+    invoke('install_pi').catch((e) => toast(String(e), 'error'));
+    clearInterval(this.setupPoll);
+    const started = Date.now();
+    this.setupPoll = setInterval(async () => {
+      if (Date.now() - started > 10 * 60_000) { clearInterval(this.setupPoll); this.setStatus('pi not running', 'down'); return; }
+      let info = null;
+      try { info = await invoke('get_launch'); } catch { return; }
+      if (!info?.piPath) return;
+      clearInterval(this.setupPoll);
+      toast('pi is installed. Starting Sway…', 'info');
+      this.start({ cwd: this.state.cwd || this.launch.cwd, session: this.state.sessionFile || this.launch.session });
+    }, 3000);
   }
 
   // ================================================================ state
@@ -760,8 +782,17 @@ class App {
     const rest = (cfgB.priority === 'balanced' ? rankBest : (a, c) => rankQuality(a, c, rate))(cands.filter((m) => !order.includes(m)), ctx);
     // The brain itself (and the unlimited local model) are always the last stop.
     const tail = [brain, (this.modelsCache?.all || []).find((m) => keyOf(m) === LOCAL_FALLBACK)].filter(Boolean);
-    const chain = [];
+    let chain = [];
     for (const m of [...order, ...rest, ...tail]) if (!chain.some((c) => keyOf(c) === keyOf(m))) chain.push(m);
+    // A model too small for the chat so far would compact it away first thing: models it fits go first
+    // (in the same order), unless you picked the model yourself.
+    if (!forced && ctx.contextTokens) {
+      const fitFirst = (list) => [...list.filter((m) => fitsContext(m, ctx.contextTokens)), ...list.filter((m) => !fitsContext(m, ctx.contextTokens))];
+      // Private mode keeps its tiers (every uncensored model before any normal one); the reorder is within each.
+      chain = this.uncensoredFirst
+        ? [...fitFirst(chain.filter((m) => this.isUncensored(m))), ...fitFirst(chain.filter((m) => !this.isUncensored(m)))]
+        : fitFirst(chain);
+    }
     const pick = chain[0];
     const route = { id: '__brain', brain: true, name: 'Local brain', strategy: 'priority', main: keyOf(pick), models: chain.map(keyOf) };
     this.routeRun = { route, tried: new Set([keyOf(pick)]), triedAccounts: new Set(), accountSwitches: 0, attempts: 0, ctx, redos: 0, brain: true, kind: res?.kind || 'code', startedAt: Date.now() };
@@ -1092,6 +1123,9 @@ class App {
     this.lastAssistant = null;
     let models;
     try { models = await this.getModels(false, { all: true }); } catch { return; }
+    // Route on the chat's real size right now, so a model too small for it isn't picked (that is what
+    // used to compact the history away on every turn).
+    await this.refreshStats();
     const ctx = { message, images, contextTokens: this.ctxTokens };
     const brainOn = !!this.brainModel() && !String(message).startsWith('/');
     if (!brainOn && this.forcedModel) {
@@ -1126,8 +1160,10 @@ class App {
     if (route.implicit) {
       const cur = this.state.model;
       const curKey = keyOf(cur);
-      if (this.failoverCfg().switchBack || this.router.coolingDown(curKey)) pick = this.router.pick(route, models, ctx);
+      const outgrown = !!cur && !fitsContext(cur, ctx.contextTokens);
+      if (this.failoverCfg().switchBack || this.router.coolingDown(curKey) || outgrown) pick = this.router.pick(route, models, ctx);
       else pick = { model: cur, reason: '' };
+      if (outgrown && pick?.model && keyOf(pick.model) !== curKey) pick.reason = `the chat has outgrown ${cur.name || cur.id}'s context window`;
       if (pick?.model && keyOf(pick.model) === route.main && curKey !== route.main) pick.reason = 'your model is available again';
       else if (pick) pick.reason = pick.reason === 'main model' ? '' : pick.reason;
     } else {
@@ -1209,6 +1245,9 @@ class App {
     }
     const chainLen = this.router.members(route, models).length;
     const order = route.brain ? 'list' : route.implicit ? cfg.order : route.strategy === 'smart' ? 'best' : 'list';
+    // The chat grew during the run: pick the next model on its size now, not at the start.
+    await this.refreshStats();
+    if (run.ctx && this.ctxTokens) run.ctx.contextTokens = this.ctxTokens;
     const extra = this.overflowModels(run.ctx);
     const next = run.attempts < chainLen + Math.min(extra.length, 4) ? this.router.next(route, models, failed, run.tried, { kind: kind === 'length' ? 'refusal' : kind, errorText: detail, order, ctx: run.ctx, extra }) : null;
     if (!next && kind === 'length') { this.#compactAndContinue(); return; }
@@ -1385,17 +1424,32 @@ class App {
         this.state.queue = { steering: ev.steering || [], followUp: ev.followUp || [] };
         this.#renderQueue();
         break;
+      case 'entry_appended':
+        // Sway's context extension condenses older messages between turns (before the window overflows).
+        if (ev.entry?.type === 'compaction') {
+          t.addMessage({ role: 'compactionSummary', summary: ev.entry.summary, tokensBefore: ev.entry.tokensBefore });
+          this.refreshStats();
+        }
+        break;
       case 'compaction_start':
         this.state.isCompacting = true;
-        this.setStatus(ev.reason === 'manual' ? 'Compacting…' : 'Context full, compacting…', 'warn');
-        this.compactNotice = t.notice('info', `<b>Compacting context</b> (${esc(ev.reason)})…`);
+        // Automatic checks are often cancelled straight away (the window isn't really full yet), so
+        // only say something if it's actually condensing.
+        clearTimeout(this.compactTimer);
+        this.compactTimer = setTimeout(() => {
+          if (!this.state.isCompacting) return;
+          this.setStatus(ev.reason === 'manual' ? 'Compacting…' : 'Condensing older messages…', 'busy');
+          this.compactNotice = t.notice('info', ev.reason === 'manual' ? '<b>Compacting context…</b>' : '<b>Condensing older messages</b> to make room. The full history stays searchable.');
+        }, ev.reason === 'manual' ? 0 : 900);
         break;
       case 'compaction_end':
         this.state.isCompacting = false;
+        clearTimeout(this.compactTimer);
         this.compactNotice?.remove();
+        this.compactNotice = null;
         if (ev.result) t.addMessage({ role: 'compactionSummary', summary: ev.result.summary, tokensBefore: ev.result.tokensBefore });
         else if (ev.errorMessage) t.notice('err', `<b>Compaction failed.</b> ${esc(ev.errorMessage)}`);
-        else if (ev.aborted) toast('Compaction cancelled.', 'info');
+        else if (ev.aborted && ev.reason === 'manual') toast('Compaction cancelled.', 'info');
         this.setStatus(this.state.isStreaming ? 'Working…' : 'Ready', this.state.isStreaming ? 'busy' : 'idle');
         this.refreshStats();
         break;

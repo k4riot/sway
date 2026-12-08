@@ -73,3 +73,24 @@ test('a model your account can\'t use is benched for a day, not retried every fe
   assert.equal(isUnavailableModel('500 Internal server error'), false);
   assert.equal(isUnavailableModel('429 rate limit exceeded, retry after 30s'), false);
 });
+
+test('context fit: a model too small for the chat so far is not picked (it would only compact it away)', async () => {
+  const { Router, fitsContext, ctxBudget } = await import('../ui/js/router.js');
+  const small = { provider: 'p', id: 'small', contextWindow: 32768 };
+  const big = { provider: 'p', id: 'big', contextWindow: 1048576 };
+  assert.equal(ctxBudget(small), 32768 - 4915);
+  assert.ok(fitsContext(small, 10000));
+  assert.ok(!fitsContext(small, 24000), '24K of chat does not fit a 32K model with room to grow');
+  assert.ok(fitsContext(big, 600000));
+  assert.ok(fitsContext(small, 0), 'unknown size never blocks a model');
+  const r = new Router();
+  const route = { id: 'r', main: 'p/small', models: ['p/small', 'p/big'], strategy: 'priority' };
+  assert.equal(r.pick(route, [small, big], { contextTokens: 5000 }).model.id, 'small');
+  assert.equal(r.pick(route, [small, big], { contextTokens: 40000 }).model.id, 'big');
+  // Failover prefers the next model the chat fits.
+  const mid = { provider: 'p', id: 'mid', contextWindow: 32768 };
+  const chain = { id: 'c', main: 'p/a', models: ['p/a', 'p/mid', 'p/big'], strategy: 'priority' };
+  const a = { provider: 'p', id: 'a', contextWindow: 1048576 };
+  const next = r.next(chain, [a, mid, big], 'p/a', new Set(['p/a']), { kind: 'refusal', ctx: { contextTokens: 50000 } });
+  assert.equal(next.id, 'big');
+});

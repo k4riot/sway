@@ -10,27 +10,32 @@
   <a href="https://patreon.com/k4riot"><img src="https://img.shields.io/badge/support-Patreon-f96854?style=for-the-badge&logo=patreon&logoColor=white" alt="Support on Patreon"></a>
 </p>
 
-<h3 align="center">Your coding agents deserve a real home.</h3>
+<h3 align="center">The free AI coding agent that never stops.</h3>
 
 <p align="center">
-Sway gives the <a href="https://github.com/badlogic/pi-mono">pi coding agent</a> a polished desktop GUI, runs
-<b>Codex CLI, Claude Code, OpenCode, Gemini CLI</b> and more right inside the same window, keeps working when a model
-runs out of quota, and has a PIN-locked <b>Private mode</b> that keeps its chats and memory completely separate.
+Hit a rate limit? Sway switches to the next free model and keeps going. Chat runs long? It condenses the old part and
+keeps going. Sway runs <b>pi, Claude Code, Codex, OpenCode and Gemini CLI</b> in one desktop app, and uses your
+subscriptions, free models and local models together so you rarely pay a cent.
 </p>
 
 <p align="center">
   <a href="https://github.com/k4riot/sway/releases/latest"><b>⬇️ Download Sway for Windows</b></a> &nbsp;·&nbsp;
-  <a href="#-install-in-one-prompt">Install with one prompt</a> &nbsp;·&nbsp;
   <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp;
   <a href="https://patreon.com/k4riot">Support on Patreon</a>
+</p>
+
+<p align="center">
+<b>1.</b> Download the installer &nbsp;→&nbsp; <b>2.</b> Run it (no admin needed) &nbsp;→&nbsp; <b>3.</b> Pick your models. That's it.<br>
+<sub>Sway sets up everything it needs on first launch. Nothing else to install.</sub>
 </p>
 
 ---
 
 ## 🆕 What's new
 
-**1.0.0:** ♾️ **Autopilot**: switch it on, answer an in-depth interview about what you want, then walk away while
+**Latest:** ♾️ **Chats that never end**: no more constant compacting on small models, and the full history stays
+searchable · 📦 **One-click setup**: the installer now sets up Node.js and pi by itself · **1.0.0:** ♾️ **Autopilot**: switch it on, answer an in-depth interview about what you want, then walk away while
 Sway builds, tests, looks at and keeps improving the work until you turn it off · ✅ every result is **checked against
 what you asked** (and visual work is actually looked at) before it counts as done · ⚡ faster, right-first-time work ·
 💬 questions appear right above the chat box, one click to answer · 🖱️ models drive your real mouse and keyboard ·
@@ -68,55 +73,20 @@ what you asked** (and visual work is actually looked at) before it counts as don
 
 ---
 
-## ⚡ Install in one prompt
-
-Paste this into any coding agent that can run commands on your PC (Claude Code, Codex CLI, pi, OpenCode, Gemini CLI, …).
-It installs everything, builds Sway and opens it on the **Connect providers** screen, ready for you to add your keys:
-
-```text
-Install and launch Sway (https://github.com/k4riot/sway) on this Windows PC.
-
-1. Check for these and install only what's missing, using winget. Tell me before each install:
-   - Git:            winget install --id Git.Git -e
-   - Rust (MSVC):    winget install --id Rustlang.Rustup -e   then run: rustup default stable-msvc
-                     If linking fails with "link.exe not found", install Visual Studio Build Tools with the
-                     "Desktop development with C++" workload: winget install --id Microsoft.VisualStudio.2022.BuildTools -e
-   - Node.js LTS:    winget install --id OpenJS.NodeJS.LTS -e
-   - pi agent:       npm install -g @earendil-works/pi-coding-agent
-   Open a new shell after installing so PATH changes apply.
-2. Clone the app:    git clone https://github.com/k4riot/sway.git "$HOME\sway"
-3. Build + install:  cd "$HOME\sway"; powershell -ExecutionPolicy Bypass -File .\install.ps1
-   The first build downloads crates and takes a few minutes. If it fails, read the error, fix the cause and re-run.
-4. Launch it:        Start-Process "$env:LOCALAPPDATA\Programs\pi-app\pi-app.exe"
-5. Sway opens on its "Welcome to Sway" (Connect providers) screen. Stop there and tell me it's ready.
-   Do NOT enter, ask for, or handle any API keys yourself. I'll add my keys, subscriptions and local models there.
-```
-
-<details>
-<summary><b>Prefer to do it yourself?</b></summary>
-
-```powershell
-git clone https://github.com/k4riot/sway.git
-cd sway
-powershell -ExecutionPolicy Bypass -File .\install.ps1   # or double-click "Build and open Sway.cmd"
-```
-Requirements are listed under [Install](#install).
-</details>
-
----
-
 ## Why Sway?
 
 Terminal agents are powerful, but juggling five CLIs, five config folders and five rate limits gets old fast. Sway puts
 them all behind one fast, native, good-looking app:
 
+- 🔁 **Never stuck on a rate limit.** When a model hits a quota, runs out of credit or goes down, Sway switches to the
+  next best model *on the spot* and picks up exactly where it stopped. It switches back when your model resets.
+  Several accounts per provider, and an unlimited local model as the last stop.
+- ♾️ **Chats that never end.** When a conversation outgrows the model, Sway condenses the oldest part between turns
+  and keeps the full original searchable, so nothing is lost and you never hit "context full".
 - 🧠 **A real GUI for pi.** Streaming markdown, styled tables, tool cards with live output and diffs, images and
   video inline, a step-by-step progress panel, and every slash command.
 - 🖥️ **All your CLIs, one click away.** Terminal mode finds every coding agent installed on your PC and opens the one
   you pick in an embedded terminal, in your project folder.
-- 🔁 **Never stuck on a rate limit.** When a model hits a quota, runs out of credit or goes down, Sway switches to the
-  next best model *on the spot* and picks up exactly where it stopped. It switches back when your model resets.
-  Several accounts per provider, and an unlimited local model as the last stop.
 - 📡 **See what it's doing.** The Live view maps the lead model, router decisions and tool activity in real
   time, and an optional advisor model reviews the work before it's done.
 - 🕸️ **Understands your codebase.** A built-in knowledge graph (Graphify) of any project, explorable in the app
@@ -369,10 +339,10 @@ MCP server you use in terminal pi works the same way here, with the same session
 ### Option 1: the installer (easiest)
 
 1. Download **`Sway_x.y.z_x64-setup.exe`** from the [latest release](https://github.com/k4riot/sway/releases/latest) and run it.
-   It installs for your user only, so no admin rights are needed. Because the installer isn't code-signed yet,
-   Windows SmartScreen may warn you: click **More info → Run anyway**.
-2. Sway needs the free pi coding agent. If you don't have it, install [Node.js](https://nodejs.org) and run
-   `npm install -g @earendil-works/pi-coding-agent`, or just open Sway and click **Install pi for me**.
+   It installs for your user only, so no admin rights are needed. Until the installer is code-signed, Windows
+   SmartScreen may say it "protected your PC": click **More info → Run anyway**. The code is all here to read.
+2. Open Sway. The first time, it sets up the free pi coding agent for you (and a private copy of Node.js if you don't
+   have it) in a small window. It takes about a minute and changes nothing else on your PC.
 3. Sway opens on **Connect providers**. Add your subscriptions, keys or local models and you're done.
 
 Sway installs and updates its pi extensions by itself on every launch, so `/gui` in terminal pi works straight away.
@@ -401,6 +371,41 @@ installs the companion pi extensions, and adds a tiny `pi` shim so `pi app` open
 goes to your real pi, untouched). The first build downloads crates and takes a few minutes.
 
 Remove everything with `uninstall.ps1`. Your pi sessions are never modified.
+
+### Option 3: let a coding agent build it from source
+
+Paste this into any coding agent that can run commands on your PC (Claude Code, Codex CLI, pi, OpenCode, Gemini CLI, …).
+It installs everything, builds Sway and opens it on the **Connect providers** screen, ready for you to add your keys:
+
+```text
+Install and launch Sway (https://github.com/k4riot/sway) on this Windows PC.
+
+1. Check for these and install only what's missing, using winget. Tell me before each install:
+   - Git:            winget install --id Git.Git -e
+   - Rust (MSVC):    winget install --id Rustlang.Rustup -e   then run: rustup default stable-msvc
+                     If linking fails with "link.exe not found", install Visual Studio Build Tools with the
+                     "Desktop development with C++" workload: winget install --id Microsoft.VisualStudio.2022.BuildTools -e
+   - Node.js LTS:    winget install --id OpenJS.NodeJS.LTS -e
+   - pi agent:       npm install -g @earendil-works/pi-coding-agent
+   Open a new shell after installing so PATH changes apply.
+2. Clone the app:    git clone https://github.com/k4riot/sway.git "$HOME\sway"
+3. Build + install:  cd "$HOME\sway"; powershell -ExecutionPolicy Bypass -File .\install.ps1
+   The first build downloads crates and takes a few minutes. If it fails, read the error, fix the cause and re-run.
+4. Launch it:        Start-Process "$env:LOCALAPPDATA\Programs\pi-app\pi-app.exe"
+5. Sway opens on its "Welcome to Sway" (Connect providers) screen. Stop there and tell me it's ready.
+   Do NOT enter, ask for, or handle any API keys yourself. I'll add my keys, subscriptions and local models there.
+```
+
+<details>
+<summary><b>Prefer to do it yourself?</b></summary>
+
+```powershell
+git clone https://github.com/k4riot/sway.git
+cd sway
+powershell -ExecutionPolicy Bypass -File .\install.ps1   # or double-click "Build and open Sway.cmd"
+```
+Requirements are listed under [Install](#install).
+</details>
 
 ## Use it
 

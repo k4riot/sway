@@ -2,9 +2,28 @@
 
 All notable changes to Sway. The newest changes are at the top.
 
-## Unreleased
+## 1.0.1 · 2026-12-07
 
-_Nothing yet._
+### Fixed
+- **No more constant compacting.** pi sized its compaction for 200K+ models (keep the newest 20K tokens, leave 16K
+  free). On a 32K or 40K model (free tiers, the local brain) that meant either compacting every turn or not being
+  able to compact at all, so long chats ended in "Context overflow recovery failed". Budgets now scale with each
+  model's window, and Sway condenses older messages between turns, before the window overflows, even halfway
+  through a long task. Your own per-model settings in `settings.json` still win.
+- **The router no longer shrinks your chat.** Picking or failing over to a model too small for the conversation so
+  far used to compact the history away for every model after it. Routes, the local brain and failover now prefer
+  models the chat fits (with room to grow), and move to a bigger one when it outgrows the current model.
+
+### Added
+- **One-click setup.** The first time Sway opens without pi, it sets everything up by itself: a portable copy of
+  Node.js if you don't have one (no admin rights, nothing installed system-wide) and the pi coding agent. Sway starts
+  on its own when it's done.
+- **Nothing is lost when a chat is condensed.** The model gets a `recall_chat` tool that searches the full original
+  history (pi keeps every message), so exact code, errors and instructions from earlier come back on demand.
+- **Better summaries.** History too long for one summary is summarized in parts, on a model that can hold it: the
+  current one if it's big enough, otherwise a free or subscription model with a large window (in private mode,
+  only your private models). A task still in progress keeps your request word for word.
+- Condensing is quiet: a short "Condensing older messages…" status and a divider you can expand, no warnings.
 
 ## 1.0.0 · 2026-12-06
 

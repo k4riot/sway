@@ -11,6 +11,7 @@ const EXTENSIONS: &[(&str, &str)] = &[
     ("pi-brain.ts", include_str!("../../extension/pi-brain.ts")),
     ("pi-tools.ts", include_str!("../../extension/pi-tools.ts")),
     ("pi-pc.ts", include_str!("../../extension/pi-pc.ts")),
+    ("sway-context.ts", include_str!("../../extension/sway-context.ts")),
 ];
 
 pub fn run() {

@@ -86,7 +86,7 @@ export class Transcript {
       case 'toolResult': return this.#attachResult(m);
       case 'bashExecution': return this.#addBashMessage(m);
       case 'custom': return m.display ? this.#addCustom(m) : null;
-      case 'compactionSummary': return this.#addSummary('Context compacted', m.summary, m.tokensBefore);
+      case 'compactionSummary': return this.#addSummary('Older messages condensed (full history kept, searchable)', m.summary, m.tokensBefore);
       case 'branchSummary': return this.#addSummary('Branch summary', m.summary);
       default: return null;
     }

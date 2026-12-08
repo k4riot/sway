@@ -38,6 +38,8 @@ pi-app.exe (Rust, src-tauri/src)              webview UI (ui/, plain ES modules,
 └─ main.rs      Tauri commands + arg parsing (`pi-app [app] [DIR] [--cwd] [--session] [-c]`)
 
 extension/pi-app.ts   /gui command; in the app (PI_APP=1) registers `display` + `progress` tools
+extension/sway-context.ts Context budgets scaled to each model's window, proactive compaction between turns,
+                          chunked summaries on a model that fits, and the `recall_chat` tool over the full history
 extension/pi-brain.ts Pi Brain memory (Obsidian vault): brain_learn/recall/feedback/blackboard tools,
                       /brain command, retrieval injected via before_agent_start sections
 ```

@@ -4,7 +4,7 @@
 // It only ever sees a short prompt of its own (never pi's agent context), so it answers in a second or two.
 
 import { invoke } from './bridge.js';
-import { keyOf, isFree } from './router.js';
+import { keyOf, isFree, fitsContext } from './router.js';
 import { isSubscription } from './modelui.js';
 
 export const BRAIN_DEFAULT = 'ollama/sway-local';
@@ -93,7 +93,7 @@ export async function brainPick(brain, candidates, ctx) {
   }
   if (!picked.length) return null;
   // Hard requirements the brain may have missed: images need vision, the context must fit.
-  const fits = (m) => (!ctx.images?.length || (m.input || []).includes('image')) && (!ctx.contextTokens || !m.contextWindow || m.contextWindow > ctx.contextTokens * 1.15);
+  const fits = (m) => (!ctx.images?.length || (m.input || []).includes('image')) && fitsContext(m, ctx.contextTokens);
   const good = picked.filter(fits);
   const order = good.length ? good : picked;
   const kinds = ['question', 'code', 'debug', 'refactor', 'ui', 'docs', 'test', 'research'];

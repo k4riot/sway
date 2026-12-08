@@ -128,7 +128,7 @@ export class Router {
       if (vision.length) { pool = vision; reasons.push('images attached'); }
     }
     if (ctx.contextTokens) {
-      const fits = pool.filter((m) => !m.contextWindow || m.contextWindow > ctx.contextTokens * 1.15);
+      const fits = pool.filter((m) => fitsContext(m, ctx.contextTokens));
       if (fits.length && fits.length < pool.length) { pool = fits; reasons.push('long context'); }
     }
 
@@ -174,20 +174,30 @@ export class Router {
     const ok = (m) => !tried.has(keyOf(m));
     // Benched models (quota gone, out of credit, just failed) are skipped. Only a refusal may retry a
     // benched model, since refusals are about the request, not the model's availability.
-    const inChain = order.find((m) => ok(m) && !this.coolingDown(keyOf(m))) || (opts.kind === 'refusal' ? order.find(ok) : null);
+    // A model too small for the chat so far would only compact it away: prefer ones it fits.
+    const fit = (m) => fitsContext(m, opts.ctx?.contextTokens);
+    const inChain = order.find((m) => ok(m) && !this.coolingDown(keyOf(m)) && fit(m)) || order.find((m) => ok(m) && !this.coolingDown(keyOf(m))) || (opts.kind === 'refusal' ? order.find(ok) : null);
     if (inChain) return inChain;
     // The whole chain is out: move on to the user's other connected models (best suited first).
     return this.overflow(opts.extra, tried, opts.ctx, all);
   }
 
   /** First usable model outside the chain: not tried, not benched. */
-  overflow(extra, tried = new Set(), _ctx = {}, exclude = []) {
+  overflow(extra, tried = new Set(), ctx = {}, exclude = []) {
     if (!extra?.length) return null;
     const skip = new Set(exclude.map(keyOf));
     const pool = extra.filter((m) => !skip.has(keyOf(m)) && !tried.has(keyOf(m)) && !this.coolingDown(keyOf(m)));
-    return pool[0] || null; // already in preference order
+    // Already in preference order; one the chat fits beats one that would compact it straight away.
+    return pool.find((m) => fitsContext(m, ctx?.contextTokens)) || pool[0] || null;
   }
 }
+
+/** Room pi keeps free for the reply (same numbers as extension/sway-context.ts). */
+export function reserveFor(win) { return Math.min(16384, Math.max(4096, Math.round(win * 0.15))); }
+/** Tokens a model can hold before pi has to compact. */
+export function ctxBudget(m) { const w = m?.contextWindow; return w ? w - (w < 110000 ? reserveFor(w) : 16384) : Infinity; }
+/** Does the chat so far fit this model with room to grow this turn (so it won't compact right away)? */
+export function fitsContext(m, tokens, grow = 1.25) { return !tokens || !m?.contextWindow || tokens * grow < ctxBudget(m); }
 
 /** Free-tier model: zero price or "free" in its id/name. */
 export function isFree(m) {
@@ -244,7 +254,7 @@ export function rankQuality(models, ctx = {}, rate = () => null) {
       const r = rate(m);
       if (r !== null) s += (r - 0.75) * 24; // a model that keeps failing drops below a slightly weaker one that delivers
       if (ctx.images?.length && !(m.input || []).includes('image')) s -= 200;
-      if (ctx.contextTokens && m.contextWindow && m.contextWindow < ctx.contextTokens * 1.15) s -= 200;
+      if (!fitsContext(m, ctx.contextTokens)) s -= 200;
       return [m, s];
     })
     .sort((a, b) => b[1] - a[1])
@@ -260,7 +270,7 @@ export function rankBest(models, ctx) {
     .map((m) => {
       let s = 0;
       if (ctx.images?.length) s += (m.input || []).includes('image') ? 100 : -100;
-      if (ctx.contextTokens && m.contextWindow) s += m.contextWindow > ctx.contextTokens * 1.15 ? 50 : -100;
+      if (ctx.contextTokens && m.contextWindow) s += fitsContext(m, ctx.contextTokens) ? 50 : -100;
       if (m.reasoning) s += hard ? 10 : 2;
       const c = cost(m);
       s += Number.isFinite(c) ? (hard ? Math.min(c, 40) / 4 : -Math.min(c, 40) / 4) : 0;

@@ -1,7 +1,9 @@
 name: Release
 
-# Publish a release (Releases → Draft a new release, tag e.g. v0.1.0) to build the Windows installer and publish a GitHub Release.
+# Publish a release (Releases → Draft a new release, tag e.g. v1.0.1, matching tauri.conf.json) to build the Windows installer and publish a GitHub Release.
 on:
+  push:
+    tags: ["v*"]
   release:
     types: [published]
   workflow_dispatch:
@@ -61,19 +63,15 @@ jobs:
 
             **Windows 10 / 11:** download **`Sway_*_x64-setup.exe`** below and run it. It installs for your user only (no admin needed).
 
-            Sway runs on the free [pi coding agent](https://github.com/badlogic/pi-mono). If you don't have it yet, install [Node.js](https://nodejs.org) and run:
-
-            ```
-            npm install -g @earendil-works/pi-coding-agent
-            ```
-
-            (Or just open Sway: if pi is missing it offers an **Install pi for me** button.)
+            Nothing else to install: the first time you open Sway it sets up the free [pi coding agent](https://github.com/badlogic/pi-mono) for you (plus a private copy of Node.js if you don't have it), in about a minute.
 
             On first launch Sway opens on **Connect providers**: sign in with Claude, ChatGPT or Copilot, paste API keys, or add local models.
 
             > Windows may show a SmartScreen warning because the installer isn't code-signed yet: click **More info → Run anyway**.
 
             ## What's inside
+            - **Chats that never end**: no more constant compacting or "context full"; the full history stays searchable
+            - **One-click setup**: Node.js and pi are set up for you on first launch
             - **Autopilot**: answer an in-depth interview about what you want, then leave. Sway builds, tests, looks at
               and keeps improving the work until you turn it off, then wraps it into a finished result
             - **Checked before it counts as done**: every result is checked against what you asked (visual work is

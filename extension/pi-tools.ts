@@ -548,7 +548,7 @@ async function ask(ctx: any, q: { question: string; header?: string; context?: s
 // pi refuses to load two extensions that register the same tool name. If you've installed another
 // extension that already has web_search/web_fetch (e.g. @ollama/pi-web-search), Sway uses that one.
 
-const SWAY_EXT = new Set(["pi-app.ts", "pi-brain.ts", "pi-tools.ts", "pi-pc.ts"]);
+const SWAY_EXT = new Set(["pi-app.ts", "pi-brain.ts", "pi-tools.ts", "pi-pc.ts", "sway-context.ts"]);
 
 export function providedElsewhere(tool: string, _self = ""): boolean {
 	const needle = new RegExp(`name:\\s*["'\`]${tool}["'\`]`);
