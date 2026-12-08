@@ -84,6 +84,8 @@ jobs:
 
             See the [changelog](https://github.com/k4riot/sway/blob/main/CHANGELOG.md) for everything in this release.
 
+            [Code signing policy](https://github.com/k4riot/sway/blob/main/CODE_SIGNING_POLICY.md): free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) (application pending).
+
             💖 Sway is free. If it helps you, you can support it on [Patreon](https://patreon.com/k4riot) (totally optional).
 
   # macOS and Linux builds (beta: Sway's local-model setup and voice typing are Windows-first).

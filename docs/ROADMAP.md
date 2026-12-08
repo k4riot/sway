@@ -7,10 +7,13 @@ Goal: people download Sway, get a first win in a minute, and tell others. The pi
 - [x] Releases built by GitHub Actions for Windows, macOS and Linux
 - [x] First launch sets up Node.js (portable, no admin) and pi by itself
 - [x] README leads with the pitch and a 3-step install; the developer install prompt moved down
-- [ ] Publish 1.0.1 (the last published release was 0.1.0) and check the installer on a clean Windows PC
-- [ ] Code signing (SignPath Foundation, free for open source), see docs/RELEASING.md
-- [ ] Repo description and topics updated to the pitch
-- [ ] 60-second demo video + GIF at the top of the README
+- [x] Publish 1.0.1 (Windows, macOS, Linux)
+- [ ] Check the installer on a clean Windows PC
+- [x] Code signing policy published (CODE_SIGNING_POLICY.md)
+- [ ] SignPath Foundation application (needs the maintainer's name, email and agreement), see docs/RELEASING.md
+- [x] Repo description updated to the pitch
+- [x] Demo GIF at the top of the README (docs/demo.gif, docs/demo.mp4 for social posts)
+- [ ] Longer 60-second video for YouTube/TikTok
 - [ ] First win in 60 seconds: free models picked by default and a sample task ready, providers screen after
 - [ ] Mac and Linux builds: built by the release workflow (beta), need testing
 - [ ] Check the one-click update flow works from 1.0.1 to the next release

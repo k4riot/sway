@@ -22,12 +22,18 @@ subscriptions, free models and local models together so you rarely pay a cent.
   <a href="https://github.com/k4riot/sway/releases/latest"><b>⬇️ Download Sway for Windows</b></a> &nbsp;·&nbsp;
   <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp;
+  <a href="CODE_SIGNING_POLICY.md">Code signing policy</a> &nbsp;·&nbsp;
   <a href="https://patreon.com/k4riot">Support on Patreon</a>
 </p>
 
 <p align="center">
 <b>1.</b> Download the installer &nbsp;→&nbsp; <b>2.</b> Run it (no admin needed) &nbsp;→&nbsp; <b>3.</b> Pick your models. That's it.<br>
 <sub>Sway sets up everything it needs on first launch. Nothing else to install.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/demo.gif" alt="A free model hits its daily limit; Sway switches to another model and finishes the task" width="100%"><br>
+  <sub>A free model runs out mid-task, Sway switches to the next model and finishes the job. (<a href="docs/demo.mp4">MP4</a>)</sub>
 </p>
 
 ---
@@ -471,6 +477,12 @@ Open `ui/index.html?mock=1` from a static server to click through the whole inte
 Codex, Claude Code, OpenCode, Gemini, Copilot and the other tool names are trademarks of their respective owners.
 Sway is an independent project, not affiliated with or endorsed by any of them. Terminal-mode tiles use simple
 lettered badges, not the vendors' logos.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org) (application pending). Who builds, reviews and approves releases, and
+what Sway sends where: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ## License
 
