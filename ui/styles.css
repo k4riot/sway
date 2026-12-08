@@ -1851,3 +1851,26 @@ button.pm-tier:hover { border-color: var(--accent); color: var(--text); }
 .cmp-pick small { color: var(--faint); }
 .cmp-tip { color: var(--faint); font-size: 12px; }
 .cmp-diff .diff { max-height: 66vh; }
+
+/* Scheduled tasks ----------------------------------------------------------------- */
+.sch-body { display: grid; gap: 14px; }
+.sch-list { display: grid; gap: 6px; }
+.sch-empty { color: var(--faint); font-size: 13px; padding: 10px 2px; }
+.sch-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.sch-row.off { opacity: .6; }
+.sch-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.sch-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sch-meta { font-size: 12px; color: var(--muted); }
+.sch-meta b { font-weight: 600; color: var(--text-2); }
+.sch-del { color: var(--faint); }
+.sch-new { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--border-strong); border-radius: 12px; }
+.sch-h { font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.sch-task, .sch-words, .sch-new select, .sch-new input[type="time"] { font: inherit; font-size: 13px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); }
+.sch-task { width: 100%; resize: vertical; }
+.sch-when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sch-words { flex: 1; min-width: 200px; }
+.sch-words.bad { border-color: var(--warn); }
+.sch-label { font-size: 12.5px; color: var(--muted); }
+.sch-tip { color: var(--faint); font-size: 12px; line-height: 1.5; }
+.sch-autostart { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.sch-every-wrap:has(select[hidden]) { display: none; }

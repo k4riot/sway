@@ -10,6 +10,11 @@ All notable changes to Sway. The newest changes are at the top.
   counts, full diff and summary; another model judges the anonymous versions and picks one with a reason (switchable),
   and **Keep this one** brings only that version into your project, after a rewind point.
 
+- **Scheduled tasks.** `/schedule every weekday at 9am: run the tests and fix anything that fails` (or **Schedules**
+  in the queue). Plain-English rules (daily, weekdays, a day of the week, every few hours, "every morning/night"),
+  each in its own folder; a due task goes through the queue unattended. Runs missed while Sway was closed happen once
+  when it opens (within 12 hours). Optional on Windows: open Sway when you sign in.
+
 ## 1.1.0 · 2026-12-08
 
 ### Added

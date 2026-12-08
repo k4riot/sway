@@ -178,3 +178,40 @@ pub fn keep_awake(on: bool) -> Result<bool, String> {
         Ok(false)
     }
 }
+
+/// "Open Sway when I sign in" (Windows): a per-user Run entry, no admin rights needed. Elsewhere: unsupported.
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+pub fn autostart_get() -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let mut cmd = std::process::Command::new("reg");
+    cmd.args(["query", RUN_KEY, "/v", "Sway"]);
+    hide_console(&mut cmd);
+    cmd.output().map(|o| o.status.success()).unwrap_or(false)
+}
+
+pub fn autostart_set(on: bool) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("Starting with your computer is only available on Windows for now".into());
+    }
+    let mut cmd = std::process::Command::new("reg");
+    if on {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let value = format!("\"{}\"", exe.display());
+        cmd.args(["add", RUN_KEY, "/v", "Sway", "/t", "REG_SZ", "/d", &value, "/f"]);
+    } else {
+        if !autostart_get() {
+            return Ok(());
+        }
+        cmd.args(["delete", RUN_KEY, "/v", "Sway", "/f"]);
+    }
+    hide_console(&mut cmd);
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}

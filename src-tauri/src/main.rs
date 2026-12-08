@@ -637,6 +637,17 @@ async fn graphify_hook(cwd: String, on: bool) -> Result<(), String> {
     graphify::hook(&cwd, on)
 }
 
+/// Scheduled tasks: open Sway when you sign in to Windows.
+#[tauri::command]
+fn autostart_get() -> bool {
+    platform::autostart_get()
+}
+
+#[tauri::command]
+fn autostart_set(on: bool) -> Result<(), String> {
+    platform::autostart_set(on)
+}
+
 /// Highlight reels: writes a recorded video to Videos/Sway (a new name if one is taken) and returns its path.
 #[tauri::command]
 async fn save_reel(name: String, ext: String, data: String) -> Result<String, String> {
@@ -1365,6 +1376,8 @@ fn main() {
             agent_transcript,
             save_reel,
             swarm_diff,
+            autostart_get,
+            autostart_set,
             voice_type,
         ])
         .build(tauri::generate_context!())

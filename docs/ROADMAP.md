@@ -24,7 +24,7 @@ Goal: people download Sway, get a first win in a minute, and tell others. The pi
 - [x] Second-model review (already in Sway: Routing → Failover → Advisor)
 - [x] Compare models: one task on 2-4 models side by side, an AI judge, keep the best
 - [ ] Review flow: diff review with line comments, one-click GitHub pull request
-- [ ] Scheduled tasks ("every morning, fix failing tests")
+- [x] Scheduled tasks ("every weekday at 9am: fix failing tests")
 - [ ] Phone remote: start and check tasks from a phone
 
 ## Phase 3: features only Sway has

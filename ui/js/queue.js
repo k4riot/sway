@@ -51,13 +51,14 @@ export class TaskQueue {
     if (b) { b.dataset.count = n ? String(n) : ''; b.classList.toggle('on', !!this.open); b.classList.toggle('busy', this.running); }
   }
 
-  add(text) {
+  /** Adds a task. `cwd`: run it in that folder (scheduled tasks); `quiet`: no toast. */
+  add(text, { cwd = null, schedule = null, quiet = false } = {}) {
     text = String(text || '').trim();
     if (!text) return;
-    this.items.push({ id: uid(), text, status: 'waiting', added: Date.now() });
+    this.items.push({ id: uid(), text, status: 'waiting', added: Date.now(), ...(cwd ? { cwd } : {}), ...(schedule ? { schedule } : {}) });
     this.save();
     // The open drawer already shows the new task; a toast would only cover the input.
-    if (!this.open) toast(`Queued (${this.items.filter((i) => i.status === 'waiting').length} waiting).`, 'success', { timeout: 1800, actions: this.running ? [] : [{ label: 'Start', run: () => this.start() }] });
+    if (!this.open && !quiet) toast(`Queued (${this.items.filter((i) => i.status === 'waiting').length} waiting).`, 'success', { timeout: 1800, actions: this.running ? [] : [{ label: 'Start', run: () => this.start() }] });
   }
 
   start() {
@@ -115,7 +116,11 @@ export class TaskQueue {
     this.save();
     if (this.cfg().nightShift) this.#loadOauth();
     this.app.activity?.log('start', `Queue: ${item.text.slice(0, 120)}`);
-    if (this.cfg().fresh && this.app.state.sessionFile && this.ranOne) await this.app.newSession();
+    // A scheduled task runs in its own folder: switch to it first (a fresh chat there).
+    const here = (p) => String(p || '').replace(/[\\/]+$/, '').toLowerCase();
+    if (item.cwd && here(item.cwd) !== here(this.app.state.cwd)) {
+      try { await this.app.openFolder(item.cwd); } catch (e) { this.finish('failed', `couldn't open ${item.cwd}: ${e.message || e}`); return; }
+    } else if (this.cfg().fresh && this.app.state.sessionFile && this.ranOne) await this.app.newSession();
     this.ranOne = true;
     try { await this.app.sendPrompt(item.text, []); }
     catch (e) { this.finish('failed', String(e)); }
@@ -275,6 +280,7 @@ export class TaskQueue {
       h('div.qu-row',
         this.running ? h('button.btn.sm', { on: { click: () => this.pause() } }, sleepingNow ? 'Stop waiting' : 'Pause after this task') : h('button.btn.sm.primary', { disabled: !waiting && !sleepingNow, on: { click: () => this.start() } }, cfg.nightShift ? (waiting ? `Start night shift (${waiting})` : 'Start night shift') : waiting ? `Start (${waiting})` : 'Start'),
         h('span.spacer'),
+        h('button.btn.sm', { title: 'Recurring tasks: every morning, every weekday at 9, every few hours…', on: { click: () => this.app.scheduler?.show() } }, `Schedules${(this.app.settings.schedules || []).filter((x) => x.enabled).length ? ` (${(this.app.settings.schedules || []).filter((x) => x.enabled).length})` : ''}`),
         h('button.btn.sm', { title: 'Remove finished tasks', on: { click: () => { this.items = this.items.filter((i) => !['done', 'skipped'].includes(i.status)); this.save(); } } }, 'Clear done')),
       h('label.qu-opt.ns-toggle', { title: 'Unattended, and never gives up on quota: when every model is out, it waits for the first reset and carries on. Keeps the PC awake and leaves you a morning report.' },
         h('input', { type: 'checkbox', checked: cfg.nightShift, on: { change: (e) => this.app.updateSettings({ queue: { ...(this.app.settings.queue || {}), nightShift: e.target.checked } }).then(() => { if (!e.target.checked) this.#keepAwake(false); this.render(); }) } }),

@@ -24,6 +24,7 @@ const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0,
 import { handoffTitle } from './handoff.js';
 import { showReel } from './reelui.js';
 import { Compare } from './compare.js';
+import { Scheduler } from './schedule.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
@@ -115,6 +116,7 @@ class App {
     this.popouts = new PopoutHost(this);
     this.notify = new Notifier(this);
     this.queue = new TaskQueue(this);
+    this.scheduler = new Scheduler(this);
     this.autopilot = new Autopilot(this);
     this.autopilot.mount();
     this.pi.onEvent((rec) => this.#onEvent(rec));
@@ -125,6 +127,7 @@ class App {
     if (switched) await this.start({ cwd: switched.cwd || this.launch.cwd, session: null, resumeLatest: false });
     else await this.start({ cwd: this.launch.cwd, session: this.launch.session, resumeLatest: this.launch.resumeLatest });
     if (this.isPrivate) await this.#enforcePrivateModel();
+    this.scheduler.start();
     // First launch after install: one sign-in, then a ready-made first task (Quick start).
     if (!this.settings.setupDone && !this.isPrivate) { this.quickstart.show(); return; }
     if (switched?.welcome) toast('Private mode is ready. Chats, Pi Brain memory and settings here are kept apart from normal mode.', 'success', { timeout: 7000 });

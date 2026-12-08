@@ -40,7 +40,7 @@ subscriptions, free models and local models together so you rarely pay a cent.
 
 ## 🆕 What's new
 
-**Latest:** 🆚 **Compare models**: one task on 2–4 models side by side, an AI judge, keep the best · 🎬 **Highlight reels**: one click turns a finished task into a short video to post · 🔀 **Automatic hand-off**: when Claude Code or Codex hits its usage limit in terminal mode, Sway carries
+**Latest:** ⏰ **Scheduled tasks** · 🆚 **Compare models**: one task on 2–4 models side by side, an AI judge, keep the best · 🎬 **Highlight reels**: one click turns a finished task into a short video to post · 🔀 **Automatic hand-off**: when Claude Code or Codex hits its usage limit in terminal mode, Sway carries
 on with the same task in the chat · 🌙 **Night shift** · 🚀 **Quick start** · ♾️ **Chats that never end**: no more constant compacting on small models, and the full history stays
 searchable · 📦 **One-click setup**: the installer now sets up Node.js and pi by itself · **1.0.0:** ♾️ **Autopilot**: switch it on, answer an in-depth interview about what you want, then walk away while
 Sway builds, tests, looks at and keeps improving the work until you turn it off · ✅ every result is **checked against
@@ -268,6 +268,13 @@ runs out of quota, Sway doesn't stop: it reads when each provider's limit resets
 the task up exactly where it stopped. It keeps the PC awake while work is waiting, moves on without waiting for your
 sign-offs, and leaves a **morning report**: what got done, what needs your review, which models did the work and what
 it cost (usually **$0 extra**, because free models and your subscriptions come first).
+
+### ⏰ Scheduled tasks: recurring jobs on autopilot
+Type `/schedule every weekday at 9am: run the tests and fix anything that fails`, or open **Schedules** in the queue.
+Sway understands plain English (every morning, every night, every Monday 10am, every 3 hours…), runs each task in its
+own folder through the queue, unattended, with routing and failover, and a run missed while Sway was closed happens
+once when you open it. On Windows it can open itself when you sign in, and with Night shift on, scheduled work waits
+out quota limits instead of failing.
 
 ### 🆚 Compare models: keep the best version
 Not sure which model will do a task best? Click the compare button next to the chat box (or type `/compare <task>`),
