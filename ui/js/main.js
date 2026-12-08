@@ -31,6 +31,7 @@ import { showPalette, showShortcuts, applyProjectPrefs } from './prefs.js';
 import { captureErrors } from './report.js';
 import { estimate, fmtRange, budgetState, monthOf } from './money.js';
 import { policyAllows } from './policy.js';
+import { Preview } from './preview.js';
 captureErrors();
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
@@ -132,6 +133,7 @@ class App {
     this.pins = new Pins(this);
     this.selAsk = new SelectionAsk(this);
     this.worklight = new WorkLight(this);
+    this.preview = new Preview(this);
     this.autopilot = new Autopilot(this);
     this.autopilot.mount();
     this.pi.onEvent((rec) => this.#onEvent(rec));
@@ -1498,7 +1500,7 @@ class App {
           else {
             const line = t.lifecycle(this.runErrCount ? 'warn' : 'ok', this.runErrCount ? 'Finished · some tools failed' : 'Finished', sum);
             // Something got built: offer the one-click highlight reel right on the "Finished" line.
-            if (this.runBuilt) this.#turnChanges(line, this.lastPrompt?.message);
+            if (this.runBuilt) { this.#turnChanges(line, this.lastPrompt?.message); this.preview?.afterEdits(); }
             if (this.runBuilt && line?.append && this.settings.reelOffer !== false) line.append(h('button.life-reel', { title: 'Turn this task into a short video for TikTok, Shorts, Reels or X', on: { click: () => showReel(this) } }, '🎬 Make a reel'));
           }
         }
@@ -2021,6 +2023,7 @@ class App {
     on('btn-brain', () => { this.graph.close(); this.brain.show(); });
     on('btn-graph', () => this.graph.show());
     on('btn-live', () => this.live.toggle());
+    on('btn-preview', () => this.preview.toggle());
     on('btn-activity', () => this.activity.toggle());
     on('btn-graph-sb', () => this.graph.show());
     on('btn-private', () => this.private.toggle());
@@ -2037,7 +2040,7 @@ class App {
     on('btn-lock', () => this.private.lock());
     on('routing-chip', () => openRouting(this));
     on('btn-tree', () => showTree(this));
-    on('btn-palette', () => { this.composer.setText('/', true); this.composer.input.dispatchEvent(new Event('input')); });
+    on('btn-palette', () => showPalette(this));
     on('model-chip', () => pickModel(this));
     on('thinking-chip', () => pickThinking(this));
     on('session-title', () => this.#rename());

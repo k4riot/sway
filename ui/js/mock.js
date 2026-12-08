@@ -454,6 +454,8 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'project_note_write': window.__agentsMd = args.text; return null;
         case 'settings_file_write': window.__settingsFile = args.text; return null;
         case 'settings_file_read': return window.__settingsFile || '{}';
+        case 'preview_start': return { url: 'preview-demo.html', kind: 'static', command: '' };
+        case 'preview_stop': return null;
         case 'project_files': return ['src/main.rs', 'src/residency.rs', 'src/renderer/resize.rs', 'src/renderer/fence.rs', 'tests/residency.rs', 'Cargo.toml', 'README.md', 'docs/profiles.md'];
         case 'autostart_get': return !!window.__autostart;
         case 'autostart_set': window.__autostart = args.on; return null;

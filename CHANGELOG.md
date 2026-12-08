@@ -15,6 +15,13 @@ All notable changes to Sway. The newest changes are at the top.
   each in its own folder; a due task goes through the queue unattended. Runs missed while Sway was closed happen once
   when it opens (within 12 hours). Optional on Windows: open Sway when you sign in.
 
+- **Live preview with click-to-edit.** Your app runs next to the chat (dev server or static site, behind a small
+  local proxy with hot reload). Pick any element and say what to change; build and page errors get a Fix it badge;
+  phone/tablet sizes; static sites reload after edits.
+- **Trust and money.** Secrets guard (.env, keys), monthly audit log, organisation `policy.json`, a monthly budget
+  for pay-per-token models (switches to free at 100%), a per-task cost estimate, a leaderboard of the models that do
+  best on your work, and a weekly recap.
+
 ### Improved (lots of small things that add up)
 - **Chat:** `@` attaches a project file · Ctrl+F finds text in the chat · pin messages or selections to the top ·
   select text to Explain / Ask about it · one-click prompts after pasting a screenshot · retry any reply with

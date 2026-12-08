@@ -1970,3 +1970,31 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 5
 .setup-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cost-hint { margin-left: 8px; color: var(--warn); white-space: nowrap; }
 .budget-input { width: 90px; font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); }
+
+/* Live preview ----------------------------------------------------------------------- */
+body.pv-open { --pv-w: min(52%, 900px); }
+body.pv-open #transcript-wrap, body.pv-open #dock { margin-right: var(--pv-w); }
+.pv-pane { position: absolute; top: 52px; right: 0; bottom: 0; width: var(--pv-w); z-index: 20; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--bg-elev); }
+.pv-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 13px; white-space: nowrap; }
+.pv-cmd { font: 11.5px var(--font-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.pv-status { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.pv-sizes button { padding: 3px 8px; font-size: 11.5px; }
+.pv-sizes button.on { background: var(--active); color: var(--text); }
+.pv-err { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); }
+.pv-frame-wrap { flex: 1; min-height: 0; display: flex; justify-content: center; background: #fff; overflow: auto; }
+.pv-frame-wrap.device { background: var(--bg); padding: 14px 0; }
+.pv-frame-wrap.device .pv-frame { border-radius: 14px; box-shadow: 0 0 0 1px var(--border-strong), var(--shadow); }
+.pv-frame { flex: none; width: 100%; height: 100%; border: 0; background: #fff; }
+.pv-empty { margin: auto; max-width: 380px; padding: 24px; text-align: center; color: var(--muted); font-size: 13px; display: grid; gap: 10px; justify-items: center; }
+.pv-frame-wrap:has(.pv-empty) { background: var(--bg-elev); }
+.pv-empty b { color: var(--text); font-size: 14px; }
+.pv-empty p { margin: 0; }
+.pv-log { flex: 0 0 30%; margin: 0; padding: 8px 12px; overflow: auto; border-top: 1px solid var(--border); background: var(--code-bg); font: 11.5px/1.5 var(--font-mono); color: var(--text-2); white-space: pre-wrap; }
+.pv-ask { position: fixed; z-index: 70; width: 330px; display: grid; gap: 8px; padding: 10px; border-radius: 12px; border: 1px solid rgba(224, 122, 79, .6); background: var(--panel); box-shadow: var(--shadow); animation: fade .1s; }
+.pv-ask-head { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-ask-head code { color: #e07a4f; }
+.pv-ask-input { font: inherit; font-size: 13px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); resize: none; }
+.pv-sizes button { display: grid; place-items: center; padding: 3px 6px; }
+.pv-sizes svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.pv-status { max-width: 150px; }
+@container main (max-width: 1100px) { .pv-cmd { display: none; } }

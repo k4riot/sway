@@ -40,7 +40,7 @@ subscriptions, free models and local models together so you rarely pay a cent.
 
 ## 🆕 What's new
 
-**Latest:** ⏰ **Scheduled tasks** · 🆚 **Compare models**: one task on 2–4 models side by side, an AI judge, keep the best · 🎬 **Highlight reels**: one click turns a finished task into a short video to post · 🔀 **Automatic hand-off**: when Claude Code or Codex hits its usage limit in terminal mode, Sway carries
+**Latest:** 👁️ **Live preview with click-to-edit** · ⏰ **Scheduled tasks** · 🆚 **Compare models**: one task on 2–4 models side by side, an AI judge, keep the best · 🎬 **Highlight reels**: one click turns a finished task into a short video to post · 🔀 **Automatic hand-off**: when Claude Code or Codex hits its usage limit in terminal mode, Sway carries
 on with the same task in the chat · 🌙 **Night shift** · 🚀 **Quick start** · ♾️ **Chats that never end**: no more constant compacting on small models, and the full history stays
 searchable · 📦 **One-click setup**: the installer now sets up Node.js and pi by itself · **1.0.0:** ♾️ **Autopilot**: switch it on, answer an in-depth interview about what you want, then walk away while
 Sway builds, tests, looks at and keeps improving the work until you turn it off · ✅ every result is **checked against
@@ -268,6 +268,13 @@ runs out of quota, Sway doesn't stop: it reads when each provider's limit resets
 the task up exactly where it stopped. It keeps the PC awake while work is waiting, moves on without waiting for your
 sign-offs, and leaves a **morning report**: what got done, what needs your review, which models did the work and what
 it cost (usually **$0 extra**, because free models and your subscriptions come first).
+
+### 👁️ Live preview: click anything to change it
+Click the preview button (or `/preview`) and your app runs right next to the chat: Sway starts its dev server
+(`npm run dev`, pnpm, yarn, bun…) or serves a plain HTML site, with hot reload. Click **Pick**, click any element on
+the page and say what should change ("make this bigger and green"): the agent gets the element's text, selector,
+size and styles and finds it in your code. Build errors and page errors show up as a red badge with **Fix it**,
+which hands the error and the dev server output to the agent. Phone and tablet sizes are one click away.
 
 ### ⏰ Scheduled tasks: recurring jobs on autopilot
 Type `/schedule every weekday at 9am: run the tests and fix anything that fails`, or open **Schedules** in the queue.

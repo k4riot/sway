@@ -75,6 +75,7 @@ export const BUILTINS = [
   { name: 'progress', desc: 'Show progress & files used', keywords: 'plan steps files', run: (app) => app.progress.toggle(true) },
   { name: 'theme', args: '[dark|light|system|contrast]', desc: 'Switch theme', run: (app, a) => app.updateSettings({ theme: ['dark', 'light', 'system', 'contrast'].includes(a) ? a : (app.settings.theme === 'dark' ? 'light' : 'dark') }) },
   { name: 'project', desc: 'Project settings: a default model and instructions (AGENTS.md) for this folder', keywords: 'agents.md rules instructions folder default model', run: (app) => import('./prefs.js').then((p) => p.showProjectSettings(app)) },
+  { name: 'preview', args: '[command]', desc: 'Live preview: run your app next to the chat and click any element to change it', keywords: 'run app dev server browser see page localhost click edit', run: (app, a) => (a ? app.preview.start(a) : app.preview.toggle()) },
   { name: 'leaderboard', desc: 'Which models do best on your own work, ranked', keywords: 'stats best model ranking scores', run: (app) => app.insights.showStats() },
   { name: 'audit', desc: 'Open the audit log: every file touched and command run, per month', keywords: 'log history security compliance', run: async () => { const d = await invoke('audit_folder'); invoke('open_path', { path: d }).catch(() => {}); } },
   { name: 'report', desc: 'Report a problem: copies a scrubbed report (no keys or personal info) and opens GitHub', keywords: 'bug issue feedback crash broken help', run: (app) => import('./report.js').then((r) => r.showReport(app)) },

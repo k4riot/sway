@@ -15,6 +15,7 @@ mod graphify;
 mod handoff;
 mod tray;
 mod policy;
+mod preview;
 mod gitops;
 mod swarm;
 mod workflows;
@@ -705,6 +706,22 @@ async fn disk_free(path: Option<String>) -> Option<u64> {
         .await
         .ok()
         .flatten()
+}
+
+/// Live preview: start the project's dev server (or serve the static site) behind the pick/err proxy.
+#[tauri::command]
+async fn preview_start(app: AppHandle, cwd: String, command: Option<String>) -> Result<preview::PreviewInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || preview::start(&app, Path::new(&cwd), command)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn preview_stop() {
+    preview::stop();
+}
+
+#[tauri::command]
+fn preview_detect(cwd: String) -> Option<(String, String)> {
+    preview::detect(Path::new(&cwd))
 }
 
 /// Organisation policy (policy.json), if an admin set one.
@@ -1486,6 +1503,9 @@ fn main() {
             autostart_get,
             set_tray_state,
             policy_get,
+            preview_start,
+            preview_stop,
+            preview_detect,
             audit_append,
             audit_folder,
             disk_free,
@@ -1496,6 +1516,7 @@ fn main() {
         .expect("failed to start Pi")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                preview::stop();
                 app.state::<AppState>().pty.kill_all();
                 app.state::<AppState>().swarm.stop_all();
                 app.state::<AppState>().pi.stop();
