@@ -1998,3 +1998,35 @@ body.pv-open #transcript-wrap, body.pv-open #dock { margin-right: var(--pv-w); }
 .pv-sizes svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .pv-status { max-width: 150px; }
 @container main (max-width: 1100px) { .pv-cmd { display: none; } }
+
+/* Review & pull requests -------------------------------------------------------------- */
+.branch-chip { cursor: pointer; }
+.rv-view { position: absolute; left: 0; right: 0; top: 52px; bottom: 0; z-index: 25; display: flex; flex-direction: column; background: var(--bg); animation: fade .12s; }
+.rv-gh { padding: 8px 14px; font-size: 12.5px; color: var(--text-2); background: var(--info-bg); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rv-gh[hidden] { display: none; }
+.rv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px 1fr; }
+.rv-files { border-right: 1px solid var(--border); overflow: auto; padding: 8px; display: grid; align-content: start; gap: 2px; }
+.rv-files-head { font-size: 12px; font-weight: 600; color: var(--text-2); padding: 4px 6px 8px; }
+.rv-file { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; text-align: left; padding: 6px 8px; border-radius: 7px; gap: 0 8px; }
+.rv-file:hover { background: var(--hover); }
+.rv-file.on { background: var(--active); }
+.rv-fname { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-fdir { grid-column: 1; font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-fstat { grid-row: 1 / 3; grid-column: 2; align-self: center; font: 11.5px var(--font-mono); display: flex; gap: 6px; }
+.rv-files .add, .rv-files-head .add { color: var(--ok); } .rv-files .del, .rv-files-head .del { color: var(--err); }
+.rv-cn { font-weight: 600; color: #e07a4f; }
+.rv-diff { overflow: auto; font: 12.5px/1.55 var(--font-mono); padding-bottom: 40px; }
+.rv-path { position: sticky; top: 0; z-index: 1; padding: 8px 14px; background: var(--bg-elev); border-bottom: 1px solid var(--border); font-weight: 600; }
+.rv-row { display: grid; grid-template-columns: 48px 48px 1fr; cursor: pointer; }
+.rv-row:hover { outline: 1px solid var(--border-strong); outline-offset: -1px; }
+.rv-row code { white-space: pre; padding: 0 12px; font: inherit; }
+.rv-n { color: var(--faint); text-align: right; padding-right: 8px; user-select: none; border-right: 1px solid var(--border); }
+.rv-row.add { background: var(--diff-add); } .rv-row.add code { color: var(--ok); }
+.rv-row.del { background: var(--diff-del); } .rv-row.del code { color: var(--err); }
+.rv-row.hunk { color: var(--info); background: var(--info-bg); cursor: default; }
+.rv-comment, .rv-new { margin: 4px 14px 6px 110px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(224, 122, 79, .5); background: rgba(224, 122, 79, .08); font: 13px/1.45 var(--font-ui); display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.rv-new textarea { width: 100%; font: inherit; border: 0; outline: 0; background: transparent; color: var(--text); resize: vertical; }
+.rv-empty { padding: 30px; color: var(--muted); text-align: center; }
+.rv-pr { display: grid; gap: 6px; }
+.rv-pr label { font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
+.rv-in { font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); resize: vertical; }

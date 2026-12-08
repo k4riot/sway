@@ -276,6 +276,12 @@ the page and say what should change ("make this bigger and green"): the agent ge
 size and styles and finds it in your code. Build errors and page errors show up as a red badge with **Fix it**,
 which hands the error and the dev server output to the agent. Phone and tablet sizes are one click away.
 
+### 🔍 Review, pull requests and issues
+Click the branch badge (or `/review`) to see every change since the last commit, file by file. Click any line to
+leave a comment, then send all your comments to the agent to address. **Commit** or **Open pull request**: Sway makes
+a branch, commits, pushes and opens the PR with the GitHub CLI, description filled in. `/issue 42` (or a link) hands
+a GitHub issue to the agent, which reproduces and fixes it, and the pull request closes the issue.
+
 ### ⏰ Scheduled tasks: recurring jobs on autopilot
 Type `/schedule every weekday at 9am: run the tests and fix anything that fails`, or open **Schedules** in the queue.
 Sway understands plain English (every morning, every night, every Monday 10am, every 3 hours…), runs each task in its

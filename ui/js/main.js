@@ -32,6 +32,7 @@ import { captureErrors } from './report.js';
 import { estimate, fmtRange, budgetState, monthOf } from './money.js';
 import { policyAllows } from './policy.js';
 import { Preview } from './preview.js';
+import { Review } from './review.js';
 captureErrors();
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
@@ -134,6 +135,7 @@ class App {
     this.selAsk = new SelectionAsk(this);
     this.worklight = new WorkLight(this);
     this.preview = new Preview(this);
+    this.review = new Review(this);
     this.autopilot = new Autopilot(this);
     this.autopilot.mount();
     this.pi.onEvent((rec) => this.#onEvent(rec));
@@ -2024,6 +2026,7 @@ class App {
     on('btn-graph', () => this.graph.show());
     on('btn-live', () => this.live.toggle());
     on('btn-preview', () => this.preview.toggle());
+    on('branch-chip', () => this.review.show());
     on('btn-activity', () => this.activity.toggle());
     on('btn-graph-sb', () => this.graph.show());
     on('btn-private', () => this.private.toggle());
@@ -2098,6 +2101,7 @@ class App {
         // Close the floating panel first; Esc only stops a run when there's nothing left to close.
         if (document.querySelector('.find-bar')) return run(() => this.find?.close());
         if (this.compare?.view?.isConnected) return run(() => this.compare.hide());
+        if (this.review?.open) return run(() => this.review.close());
         if (this.launcher?.open) return run(() => this.launcher.close());
         if (this.live?.open) return run(() => this.live.toggle(false));
         if (this.progress?.isOpen) return run(() => this.progress.toggle());

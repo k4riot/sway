@@ -54,6 +54,7 @@ export function showShortcuts() {
 function actions(app) {
   return [
     { title: 'New chat', group: 'Actions', run: () => app.newSession() },
+    { title: 'Review changes / open a pull request', group: 'Actions', keywords: 'diff pr github commit', run: () => app.review.show() },
     { title: 'Live preview of this app', group: 'Actions', keywords: 'run dev server see page browser click edit', run: () => app.preview.toggle() },
     { title: 'Open a folder…', group: 'Actions', run: () => app.openFolder() },
     { title: 'Compare models on a task', group: 'Actions', keywords: 'versus side by side', run: () => app.compare.open() },

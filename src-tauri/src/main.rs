@@ -16,6 +16,7 @@ mod handoff;
 mod tray;
 mod policy;
 mod preview;
+mod review;
 mod gitops;
 mod swarm;
 mod workflows;
@@ -706,6 +707,37 @@ async fn disk_free(path: Option<String>) -> Option<u64> {
         .await
         .ok()
         .flatten()
+}
+
+/// Review: every change since the last commit (new files included), without touching the staging area.
+#[tauri::command]
+async fn review_diff(cwd: String) -> Result<gitops::WorktreeDiff, String> {
+    blocking(move || review::working_diff(Path::new(&cwd))).await
+}
+
+#[tauri::command]
+async fn review_status(cwd: String) -> Result<review::GhStatus, String> {
+    blocking(move || Ok(review::gh_status(Path::new(&cwd)))).await
+}
+
+#[tauri::command]
+async fn review_commit(cwd: String, message: String) -> Result<String, String> {
+    blocking(move || review::commit_all(Path::new(&cwd), &message)).await
+}
+
+#[tauri::command]
+async fn review_open_pr(cwd: String, title: String, body: String, message: String) -> Result<String, String> {
+    blocking(move || review::open_pr(Path::new(&cwd), &title, &body, &message)).await
+}
+
+#[tauri::command]
+fn gh_login() -> Result<(), String> {
+    review::gh_login()
+}
+
+#[tauri::command]
+async fn gh_issue(cwd: String, reference: String) -> Result<serde_json::Value, String> {
+    blocking(move || review::issue(Path::new(&cwd), &reference)).await
 }
 
 /// Live preview: start the project's dev server (or serve the static site) behind the pick/err proxy.
@@ -1504,6 +1536,12 @@ fn main() {
             set_tray_state,
             policy_get,
             preview_start,
+            review_diff,
+            review_status,
+            review_commit,
+            review_open_pr,
+            gh_issue,
+            gh_login,
             preview_stop,
             preview_detect,
             audit_append,

@@ -18,6 +18,10 @@ All notable changes to Sway. The newest changes are at the top.
 - **Live preview with click-to-edit.** Your app runs next to the chat (dev server or static site, behind a small
   local proxy with hot reload). Pick any element and say what to change; build and page errors get a Fix it badge;
   phone/tablet sizes; static sites reload after edits.
+- **Review and pull requests.** `/review` (or click the branch badge): every change since the last commit, file by
+  file; click any line to comment and send the comments to the agent; commit; or **Open pull request** (new branch,
+  commit, push and PR with the GitHub CLI, description filled in). `/issue 42` hands a GitHub issue to the agent and
+  the pull request then closes it.
 - **Trust and money.** Secrets guard (.env, keys), monthly audit log, organisation `policy.json`, a monthly budget
   for pay-per-token models (switches to free at 100%), a per-task cost estimate, a leaderboard of the models that do
   best on your work, and a weekly recap.
