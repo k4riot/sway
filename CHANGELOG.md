@@ -2,7 +2,7 @@
 
 All notable changes to Sway. The newest changes are at the top.
 
-## Unreleased
+## 1.1.0 · 2026-12-08
 
 ### Added
 - **Quick start: a first win in about a minute.** The first screen after install is no longer a wall of providers

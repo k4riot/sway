@@ -65,11 +65,15 @@ jobs:
 
             Nothing else to install: the first time you open Sway it sets up the free [pi coding agent](https://github.com/badlogic/pi-mono) for you (plus a private copy of Node.js if you don't have it), in about a minute.
 
-            On first launch Sway opens on **Connect providers**: sign in with Claude, ChatGPT or Copilot, paste API keys, or add local models.
+            On first launch Sway asks you to sign in once with an account you already have (GitHub for free, or your Claude or ChatGPT subscription) and offers three ready-made first projects, so your first build is running in about a minute.
 
             > Windows may show a SmartScreen warning because the installer isn't code-signed yet: click **More info → Run anyway**.
 
             ## What's inside
+            - **New: Highlight reels**: one click turns a finished task into a 25-second video for TikTok, Shorts, Reels or X
+            - **New: Automatic hand-off**: when Claude Code or Codex hits its usage limit, Sway carries on with the same task
+            - **New: Night shift**: queue tasks before bed; Sway waits out quota limits and keeps going, then leaves a morning report
+            - **New: Quick start**: one sign-in and a first project built for you in about a minute
             - **Chats that never end**: no more constant compacting or "context full"; the full history stays searchable
             - **One-click setup**: Node.js and pi are set up for you on first launch
             - **Autopilot**: answer an in-depth interview about what you want, then leave. Sway builds, tests, looks at
