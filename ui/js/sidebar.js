@@ -1,8 +1,30 @@
 // Sidebar: saved sessions grouped by project folder.
 
 import { invoke } from './bridge.js';
-import { h, ICONS, relTime, baseName, confirmDialog, toast, inputDialog, contextMenu } from './ui.js';
+import { h, ICONS, relTime, baseName, confirmDialog, toast, inputDialog, contextMenu, modeKey } from './ui.js';
+import { handoffTitle } from './handoff.js';
 import { pickFork, exportSession } from './commands.js';
+
+const STAR_KEY = () => modeKey('sway.stars');
+const ARCH_KEY = () => modeKey('sway.archived');
+const STATUS_KEY = () => modeKey('sway.chatStatus');
+const readSet = (k) => { try { return new Set(JSON.parse(localStorage.getItem(k) || '[]')); } catch { return new Set(); } };
+const writeSet = (k, set) => { try { localStorage.setItem(k, JSON.stringify([...set].slice(-500))); } catch { /* storage unavailable */ } };
+
+/** A tidy title: no Sway wrappers, hand-offs shown as "↪ task". */
+export function niceTitle(t) {
+  let s = String(t || '').trim();
+  if (!s) return '';
+  const ho = handoffTitle(s);
+  if (ho) return ho;
+  s = s.replace(/^\[Sway(?: Autopilot)?\]\s*/, '');
+  const ap = /"{3}\n?([\s\S]*?)\n?"{3}/.exec(s)?.[1];
+  if (ap) s = ap;
+  s = s.replace(/<file path="[^"]*">[\s\S]*?<\/file>/g, '').replace(/\[Attached [^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
+  return s.length > 80 ? s.slice(0, 77) + '…' : s;
+}
+
+const FILTERS = [['all', 'All'], ['starred', '★ Starred'], ['here', 'This folder'], ['week', 'This week'], ['archived', 'Archived']];
 
 const SHARE_ICON = '<svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>';
 
@@ -15,6 +37,8 @@ export class Sidebar {
     this.normal = [];
     this.normalOpen = false;
     this.timer = 0;
+    this.view = 'all';
+    this.chips = document.getElementById('sb-chips');
     this.filter.addEventListener('input', () => this.render());
     this.filter.addEventListener('keydown', (e) => { if (e.key === 'Escape') { this.filter.value = ''; this.render(); } });
   }
@@ -32,14 +56,60 @@ export class Sidebar {
     this.render();
   }
 
+  // ---- stars, archive, status ----
+  stars() { return readSet(STAR_KEY()); }
+  archived() { return readSet(ARCH_KEY()); }
+  toggleStar(path) { const s = this.stars(); s.has(path) ? s.delete(path) : s.add(path); writeSet(STAR_KEY(), s); this.render(); }
+  toggleArchive(path) {
+    const a = this.archived();
+    const was = a.has(path);
+    was ? a.delete(path) : a.add(path);
+    writeSet(ARCH_KEY(), a);
+    this.render();
+    toast(was ? 'Back in your chats.' : 'Archived. Find it under Archived.', 'success', { timeout: 1800 });
+  }
+  statuses() { try { return JSON.parse(localStorage.getItem(STATUS_KEY()) || '{}'); } catch { return {}; } }
+  /** Remembers how a chat's last task ended: done, failed or review (waiting for you). */
+  mark(path, status) {
+    if (!path) return;
+    const all = this.statuses();
+    if (status) all[path] = status; else delete all[path];
+    const keys = Object.keys(all);
+    if (keys.length > 400) for (const k of keys.slice(0, keys.length - 400)) delete all[k];
+    try { localStorage.setItem(STATUS_KEY(), JSON.stringify(all)); } catch { /* storage unavailable */ }
+    this.render();
+  }
+
+  renderChips() {
+    if (!this.chips) return;
+    const arch = this.archived().size;
+    const stars = this.stars().size;
+    this.chips.replaceChildren(...FILTERS.filter(([id]) => (id !== 'archived' || arch) && (id !== 'starred' || stars)).map(([id, label]) => h('button.sb-chip' + (this.view === id ? '.on' : ''), { role: 'tab', 'aria-selected': String(this.view === id), on: { click: () => { this.view = this.view === id ? 'all' : id; this.render(); } } }, label)));
+    if (!FILTERS.some(([id]) => id === this.view) || (this.view === 'archived' && !arch) || (this.view === 'starred' && !stars)) this.view = 'all';
+  }
+
   render() {
     const q = this.filter.value.trim().toLowerCase();
     const cur = this.app.state.sessionFile;
     const curCwd = (this.app.state.cwd || '').toLowerCase();
-    const items = this.sessions.filter((s) => !q || `${s.name || ''} ${s.title || ''} ${s.cwd}`.toLowerCase().includes(q));
+    this.renderChips();
+    const stars = this.stars();
+    const arch = this.archived();
+    const weekAgo = Date.now() - 7 * 86400e3;
+    const items = this.sessions.filter((s) => {
+      if (q && !`${s.name || ''} ${s.title || ''} ${s.cwd}`.toLowerCase().includes(q)) return false;
+      if (this.view === 'archived') return arch.has(s.path);
+      if (arch.has(s.path) && !q) return false;
+      if (this.view === 'starred') return stars.has(s.path);
+      if (this.view === 'here') return (s.cwd || '').toLowerCase() === curCwd;
+      if (this.view === 'week') return s.modifiedMs >= weekAgo;
+      return true;
+    });
+    // Starred chats first within each folder.
+    items.sort((a, b) => (stars.has(b.path) - stars.has(a.path)) || (b.modifiedMs - a.modifiedMs));
     this.list.replaceChildren();
     if (!items.length) {
-      this.list.append(h('div.sl-empty', q ? 'No chats match.' : this.app.isPrivate ? 'No private chats yet. Start one below.' : 'No saved chats yet. Start one below.'));
+      this.list.append(h('div.sl-empty', q ? 'No chats match.' : this.view !== 'all' ? 'Nothing here yet.' : this.app.isPrivate ? 'No private chats yet. Start one below.' : 'No saved chats yet. Start one below.'));
     }
     this.renderGroups(items, q, cur, curCwd);
     if (this.app.isPrivate) this.renderNormal(q);
@@ -85,6 +155,8 @@ export class Sidebar {
 
   renderGroups(items, q, cur, curCwd) {
     if (!items.length) return;
+    const stars = this.stars();
+    const status = this.statuses();
     const groups = new Map();
     for (const s of items) {
       const k = s.cwd || '(unknown folder)';
@@ -107,7 +179,7 @@ export class Sidebar {
             contextmenu: (e) => { e.preventDefault(); this.menu(s, e.clientX, e.clientY); },
           },
         },
-        h('span.sl-title', s.name || s.title || 'Untitled'),
+        h('span.sl-title', stars.has(s.path) ? h('span.sl-star', '★ ') : null, status[s.path] ? h('i.sl-dot.' + status[s.path], { title: { done: 'Last task finished', failed: 'Last task ended with a problem', review: 'Waiting for you' }[status[s.path]] }) : null, s.name || niceTitle(s.title) || 'Untitled'),
         h('span.sl-meta', `${relTime(s.modifiedMs)} · ${s.messageCount} msg`),
         h('button.sl-del', {
           html: ICONS.trash, title: 'Move to trash', 'aria-label': 'Delete session',
@@ -123,9 +195,11 @@ export class Sidebar {
   menu(s, x, y) {
     const isOpen = s.path === this.app.state.sessionFile;
     contextMenu(x, y, [
+      { label: this.stars().has(s.path) ? 'Unstar' : 'Star', icon: '<svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>', run: () => this.toggleStar(s.path) },
       { label: 'Rename', icon: ICONS.edit, run: () => this.rename(s) },
       { label: 'Share as HTML…', icon: SHARE_ICON, run: () => this.share(s) },
       { label: 'Fork from a message…', icon: ICONS.fork, run: () => this.fork(s) },
+      { label: this.archived().has(s.path) ? 'Unarchive' : 'Archive', icon: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg>', run: () => this.toggleArchive(s.path) },
       'sep',
       { label: isOpen ? 'Delete (switch chats first)' : 'Delete', icon: ICONS.trash, danger: true, disabled: isOpen, run: () => this.remove(s) },
     ]);

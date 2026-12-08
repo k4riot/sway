@@ -215,3 +215,23 @@ pub fn autostart_set(on: bool) -> Result<(), String> {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
 }
+
+/// Free disk space (bytes) on the drive that holds `path` (or the home folder), if it can be read.
+pub fn disk_free(path: &std::path::Path) -> Option<u64> {
+    let p = if path.exists() { path.to_path_buf() } else { home_dir() };
+    if cfg!(windows) {
+        let s = p.to_string_lossy().to_string();
+        let drive = s.chars().next().filter(|c| c.is_ascii_alphabetic())?;
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", &format!("(Get-PSDrive -Name {drive}).Free")]);
+        hide_console(&mut cmd);
+        let out = cmd.output().ok()?;
+        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    } else {
+        let out = Command::new("df").args(["-Pk", &p.to_string_lossy()]).output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let line = text.lines().nth(1)?;
+        let avail_kb: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
+        Some(avail_kb * 1024)
+    }
+}

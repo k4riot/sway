@@ -62,6 +62,7 @@ function actions(app) {
     { title: 'Find in this chat', group: 'Actions', run: () => app.find?.open() },
     { title: 'Terminal mode', group: 'Actions', keywords: 'codex claude code cli', run: () => app.launcher?.show() },
     { title: 'Make a highlight reel of this task', group: 'Actions', keywords: 'video tiktok share', run: () => import('./reelui.js').then((m) => m.showReel(app)) },
+    { title: 'Report a problem…', group: 'Actions', keywords: 'bug issue feedback', run: () => import('./report.js').then((r) => r.showReport(app)) },
     { title: 'Export settings to a file…', group: 'Actions', keywords: 'backup move pc', run: () => exportSettings(app) },
     { title: 'Import settings from a file…', group: 'Actions', keywords: 'restore move pc', run: () => importSettings(app) },
   ];

@@ -180,6 +180,13 @@ export class ConnectView {
   }
 
   async setupLocal(rec) {
+    // Check there's room first: a model needs its size plus some headroom while it unpacks.
+    const gb = parseFloat(String(rec.size || '').replace(/[^\d.]/g, '')) || 0;
+    const free = await invoke('disk_free', { path: null }).catch(() => null);
+    if (gb && free != null && free < gb * 1.5 * 1e9) {
+      const ok = await confirmDialog({ title: 'Low on disk space', message: `${rec.name} needs about ${rec.size}, and your drive has ${(free / 1e9).toFixed(1)} GB free. The download may fail or fill the drive. Continue anyway?`, okLabel: 'Download anyway', danger: true });
+      if (!ok) return;
+    }
     try {
       await invoke('local_model_setup', { model: rec.tag, ctx: rec.ctx });
       toast('Setting up your local model in a console window. It can take a few minutes to download.', 'info', { timeout: 8000 });

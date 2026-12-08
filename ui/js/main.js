@@ -28,6 +28,8 @@ import { Scheduler } from './schedule.js';
 import { FindBar, Pins, SelectionAsk } from './chatplus.js';
 import { WorkLight, roomWords } from './worklight.js';
 import { showPalette, showShortcuts, applyProjectPrefs } from './prefs.js';
+import { captureErrors } from './report.js';
+captureErrors();
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
@@ -127,6 +129,10 @@ class App {
     this.autopilot = new Autopilot(this);
     this.autopilot.mount();
     this.pi.onEvent((rec) => this.#onEvent(rec));
+    // Show the window's content right away; pi connects in the background.
+    if (!this.transcript.el.children.length) this.transcript.showEmpty(this.launch.cwd);
+    this.setStatus('Starting…', 'busy');
+    this.sidebar.refresh();
     await this.pi.attach();
 
     this.sidebar.refresh();
@@ -135,6 +141,7 @@ class App {
     else await this.start({ cwd: this.launch.cwd, session: this.launch.session, resumeLatest: this.launch.resumeLatest });
     if (this.isPrivate) await this.#enforcePrivateModel();
     this.scheduler.start();
+    import('./whatsnew.js').then((w) => w.maybeShowWhatsNew(this)).catch(() => {});
     // First launch after install: one sign-in, then a ready-made first task (Quick start).
     if (!this.settings.setupDone && !this.isPrivate) { this.quickstart.show(); return; }
     if (switched?.welcome) toast('Private mode is ready. Chats, Pi Brain memory and settings here are kept apart from normal mode.', 'success', { timeout: 7000 });
@@ -320,6 +327,15 @@ class App {
     invoke('install_pi').catch((e) => toast(String(e), 'error'));
     clearInterval(this.setupPoll);
     const started = Date.now();
+    // A moving bar and a clock, so it's clear something is happening (the details are in the small window).
+    const prog = h('div.setup-prog', h('div.setup-bar', h('i')), h('span.setup-time', 'Starting…'));
+    this.transcript.el.querySelector('.startup-error')?.append(prog);
+    const tick = setInterval(() => {
+      if (!prog.isConnected) { clearInterval(tick); return; }
+      const s = Math.round((Date.now() - started) / 1000);
+      prog.querySelector('.setup-time').textContent = `${s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`} · usually about a minute${s > 150 ? ' (a slow connection can take longer)' : ''}`;
+      prog.querySelector('i').style.width = `${Math.min(95, 100 * (1 - Math.exp(-s / 45)))}%`;
+    }, 1000);
     this.setupPoll = setInterval(async () => {
       if (Date.now() - started > 10 * 60_000) { clearInterval(this.setupPoll); this.setStatus('pi not running', 'down'); return; }
       let info = null;

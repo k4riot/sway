@@ -697,6 +697,15 @@ async fn graphify_hook(cwd: String, on: bool) -> Result<(), String> {
     graphify::hook(&cwd, on)
 }
 
+/// Free disk space in bytes (before downloading big local models).
+#[tauri::command]
+async fn disk_free(path: Option<String>) -> Option<u64> {
+    tauri::async_runtime::spawn_blocking(move || platform::disk_free(Path::new(&path.unwrap_or_default())))
+        .await
+        .ok()
+        .flatten()
+}
+
 /// Tray icon tooltip: what Sway is doing right now.
 #[tauri::command]
 fn set_tray_state(app: AppHandle, text: String) {
@@ -1456,6 +1465,7 @@ fn main() {
             settings_file_read,
             autostart_get,
             set_tray_state,
+            disk_free,
             autostart_set,
             voice_type,
         ])

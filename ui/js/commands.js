@@ -75,6 +75,7 @@ export const BUILTINS = [
   { name: 'progress', desc: 'Show progress & files used', keywords: 'plan steps files', run: (app) => app.progress.toggle(true) },
   { name: 'theme', args: '[dark|light|system|contrast]', desc: 'Switch theme', run: (app, a) => app.updateSettings({ theme: ['dark', 'light', 'system', 'contrast'].includes(a) ? a : (app.settings.theme === 'dark' ? 'light' : 'dark') }) },
   { name: 'project', desc: 'Project settings: a default model and instructions (AGENTS.md) for this folder', keywords: 'agents.md rules instructions folder default model', run: (app) => import('./prefs.js').then((p) => p.showProjectSettings(app)) },
+  { name: 'report', desc: 'Report a problem: copies a scrubbed report (no keys or personal info) and opens GitHub', keywords: 'bug issue feedback crash broken help', run: (app) => import('./report.js').then((r) => r.showReport(app)) },
   { name: 'shortcuts', desc: 'Keyboard shortcuts (Ctrl+/)', keywords: 'keys hotkeys keyboard', run: () => import('./prefs.js').then((p) => p.showShortcuts()) },
   { name: 'stop', desc: 'Stop the current run (Esc)', run: (app) => app.abort() },
   { name: 'retry', desc: 'Resend your last message', run: (app) => app.retryLast() },

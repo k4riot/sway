@@ -74,6 +74,7 @@ export class WorkLight {
         this.toolRunning = false;
         this.now = '';
         this.set(ev.aborted ? 'idle' : 'done');
+        if (!ev.aborted) this.app.sidebar?.mark?.(this.app.state.sessionFile, this.app.routeErr ? 'failed' : 'done');
         if (long && !ev.aborted && !document.hasFocus()) this.chime();
         break;
       }
@@ -84,6 +85,7 @@ export class WorkLight {
   /** The app is waiting on you (a question, a sign-off). */
   needsYou(on = true) {
     this.set(on ? 'needs' : this.state === 'needs' ? 'idle' : this.state);
+    this.app.sidebar?.mark?.(this.app.state.sessionFile, on ? 'review' : 'done');
   }
 
   set(state) {

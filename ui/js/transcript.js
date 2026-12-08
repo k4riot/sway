@@ -1,5 +1,7 @@
 // Transcript: renders stored messages and live streaming events from pi.
 
+import { explainError, isTransient, ACTION_LABELS } from './errors.js';
+import { startersFor } from './starters.js';
 import { h, ICONS, copyText, lightbox, toast, fmtTokens, fmtCost } from './ui.js';
 import { invoke } from './bridge.js';
 import { renderMarkdown, ToolCard, stripAnsi, mediaEl } from './render.js';
@@ -46,17 +48,16 @@ export class Transcript {
   }
 
   showEmpty(cwd) {
-    const starters = [
-      ['Explain this project', 'Give me a tour of this codebase: structure, entry points and how to build it.'],
-      ['Find bugs', 'Look for likely bugs or risky code in this project and list the top issues.'],
-      ['Write tests', 'Add tests for the most important untested logic in this project.'],
-      ['Make it faster', 'Find the slowest parts of this project (startup, builds, hot code paths), measure them, and fix the biggest ones.'],
-    ];
+    const box = h('div.starters');
+    const fill = (starters) => box.replaceChildren(...starters.map(([t, p]) => h('button.starter', { on: { click: () => this.app.composer.setText(p, true) } }, h('b', t), p)));
+    fill(startersFor(['?']));
     this.el.replaceChildren(h('div.empty-state',
       h('div.big-pi', { html: ICONS.sway }),
       h('h1', 'What should we build?'),
       h('p', cwd ? `Working in ${cwd}` : 'Open a folder to get started'),
-      h('div.starters', starters.map(([t, p]) => h('button.starter', { on: { click: () => this.app.composer.setText(p, true) } }, h('b', t), p)))));
+      box));
+    // Starters that fit this kind of project (from its files).
+    if (cwd) invoke('project_files', { cwd }).then((files) => { if (box.isConnected) fill(startersFor(files || [])); }).catch(() => {});
   }
 
   setWorking(on, label = 'Working…') {
@@ -170,6 +171,31 @@ export class Transcript {
     return { el, body, foot, blocks: [], msg: m };
   }
 
+  /** A failed request in plain words, with the buttons that fix it (and one automatic retry for a blip). */
+  #errorCard(m, live) {
+    const e = explainError(m.errorMessage, m.provider);
+    const app = this.app;
+    const run = {
+      signin: () => app.connect?.show(),
+      providers: () => app.connect?.show(),
+      switch: (btn) => import('./chatplus.js').then((mod) => mod.retryWithMenu(app, btn)),
+      compact: () => app.compact?.(),
+      retry: () => app.retryLast(),
+    };
+    const details = h('details.err-details', h('summary', 'Details'), h('pre', String(m.errorMessage).slice(0, 2000)));
+    const actions = h('div.alert-actions', ...e.actions.map((a) => { const btn = h('button.btn.sm' + (a === e.actions[0] ? '.primary' : ''), { on: { click: () => run[a]?.(btn) } }, ACTION_LABELS[a]); return btn; }));
+    const card = h('div.alert.err', h('span', { html: ICONS.error }), h('div.alert-body', h('b', e.title + '. '), e.help, details), actions);
+    // A dropped connection or an overloaded server is usually gone a few seconds later: retry once by itself.
+    if (live && isTransient(m.errorMessage) && app?.retryLast && !app.routeRun && !app.state.isStreaming && this.autoRetried !== app.lastPrompt?.message) {
+      this.autoRetried = app.lastPrompt?.message;
+      let left = 5;
+      const note = h('div.err-auto', `Retrying by itself in ${left}s… `, h('button.cx-link', { on: { click: () => { clearInterval(t); note.remove(); } } }, 'Cancel'));
+      card.querySelector('.alert-body').append(note);
+      const t = setInterval(() => { left -= 1; note.firstChild.textContent = `Retrying by itself in ${left}s… `; if (left <= 0) { clearInterval(t); note.remove(); if (!app.state.isStreaming) app.retryLast(); } }, 1000);
+    }
+    return card;
+  }
+
   /** The display name of the model that wrote a message (routing can switch models mid-chat). */
   #modelName(m) {
     const id = m?.model;
@@ -219,7 +245,7 @@ export class Transcript {
   endAssistant(m) {
     const b = this.live || this.#assistantShell(m);
     this.live = null;
-    this.#finalizeAssistant(b, m);
+    this.#finalizeAssistant(b, m, true);
     this.setWorking(this.app.state.isStreaming, 'Working…');
   }
 
@@ -261,7 +287,7 @@ export class Transcript {
     this.scrollToEnd();
   }
 
-  #finalizeAssistant(b, m) {
+  #finalizeAssistant(b, m, live = false) {
     const content = Array.isArray(m?.content) ? m.content : [];
     content.forEach((c, i) => {
       if (c.type === 'text') {
@@ -285,9 +311,7 @@ export class Transcript {
     if (m?.model) b.el.querySelector('.a-model').textContent = m.model;
 
     if (m?.stopReason === 'error' && m.errorMessage) {
-      b.body.append(h('div.alert.err', h('span', { html: ICONS.error }),
-        h('div.alert-body', h('b', 'Request failed. '), m.errorMessage),
-        h('div.alert-actions', h('button.btn.sm', { on: { click: () => this.app.retryLast() } }, 'Retry'))));
+      b.body.append(this.#errorCard(m, live));
     } else if (m?.stopReason === 'aborted') {
       b.body.append(h('div.a-stopped', h('span', 'Stopped.'), this.app?.sendPrompt ? h('button.btn.sm', { title: 'Pick up exactly where it stopped', on: { click: () => this.app.sendPrompt('Continue from exactly where you stopped.', []) } }, 'Continue') : null));
     } else if (m?.stopReason === 'length') {

@@ -15,6 +15,28 @@ All notable changes to Sway. The newest changes are at the top.
   each in its own folder; a due task goes through the queue unattended. Runs missed while Sway was closed happen once
   when it opens (within 12 hours). Optional on Windows: open Sway when you sign in.
 
+### Improved (lots of small things that add up)
+- **Chat:** `@` attaches a project file · Ctrl+F finds text in the chat · pin messages or selections to the top ·
+  select text to Explain / Ask about it · one-click prompts after pasting a screenshot · retry any reply with
+  another model · Continue after a stop · replies show the model's real name.
+- **While it works:** "editing app.ts · 1m 12s" in the status bar · Working / Done / Needs you in the window title
+  and a new tray icon · a soft chime when a long task finishes while you're elsewhere · a nudge to switch when a
+  model goes silent · the context meter says plenty of room / filling up / nearly full.
+- **Safety:** Sway asks before risky commands (rm -rf, force-push, reset --hard, dropping tables, curl | sh,
+  publishing) and before edits outside the project · each finished task shows the files it changed with Undo ·
+  a git branch badge with the uncommitted file count.
+- **Settings:** Ctrl+K finds any action · Ctrl+/ shortcut sheet · `/project` for a per-folder model and AGENTS.md
+  instructions · high contrast theme, font choice, compact layout · export / import settings (never keys) ·
+  the window remembers its size and position · Esc closes panels consistently.
+- **Sidebar:** star and archive chats, filter by Starred / This folder / This week · status dots (done, problem,
+  waiting for you) · tidier chat titles.
+- **When things go wrong:** errors in plain words with the button that fixes them (sign in again, use another
+  model, compact, retry) · one automatic retry for network blips · `/report` copies a scrubbed problem report and
+  opens GitHub.
+- **First run and start-up:** starter tasks that fit the project (Rust, web, Python, Unity, Unreal, Godot, Roblox…)
+  · a progress bar while pi is set up · a "What's new" card after updates · a disk-space check before downloading
+  local models · the window shows its content before pi has finished starting.
+
 ## 1.1.0 · 2026-12-08
 
 ### Added
