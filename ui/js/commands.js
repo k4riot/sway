@@ -55,6 +55,7 @@ export const BUILTINS = [
   { name: 'import', args: '[path]', desc: 'Open a session .jsonl file', run: (app, a) => importSession(app, a) },
   // export & share
   { name: 'copy', desc: 'Copy the last assistant message', run: (app) => copyLast(app) },
+  { name: 'reel', args: '[wide]', desc: 'Highlight reel: turn this task into a ~25-second video for TikTok, Shorts, Reels or X', keywords: 'video share tiktok shorts reels clip highlight record', run: (app, a) => import('./reelui.js').then((m) => m.showReel(app, { format: /wide|16/i.test(a || '') ? 'wide' : /vert|9/i.test(a || '') ? 'vertical' : undefined })) },
   { name: 'export', args: '[path]', desc: 'Export the session as HTML or JSONL', run: (app, a) => exportSession(app, a) },
   { name: 'share', desc: 'Upload and get a viewer link (terminal)', terminal: true, run: (app) => app.handoff('Run /share there.') },
   { name: 'bug', args: '[description]', desc: 'Prepare a bug report (terminal)', terminal: true, run: (app) => app.handoff('Run /bug there.') },

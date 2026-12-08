@@ -40,7 +40,7 @@ subscriptions, free models and local models together so you rarely pay a cent.
 
 ## 🆕 What's new
 
-**Latest:** 🔀 **Automatic hand-off**: when Claude Code or Codex hits its usage limit in terminal mode, Sway carries
+**Latest:** 🎬 **Highlight reels**: one click turns a finished task into a short video to post · 🔀 **Automatic hand-off**: when Claude Code or Codex hits its usage limit in terminal mode, Sway carries
 on with the same task in the chat · 🌙 **Night shift** · 🚀 **Quick start** · ♾️ **Chats that never end**: no more constant compacting on small models, and the full history stays
 searchable · 📦 **One-click setup**: the installer now sets up Node.js and pi by itself · **1.0.0:** ♾️ **Autopilot**: switch it on, answer an in-depth interview about what you want, then walk away while
 Sway builds, tests, looks at and keeps improving the work until you turn it off · ✅ every result is **checked against
@@ -268,6 +268,14 @@ runs out of quota, Sway doesn't stop: it reads when each provider's limit resets
 the task up exactly where it stopped. It keeps the PC awake while work is waiting, moves on without waiting for your
 sign-offs, and leaves a **morning report**: what got done, what needs your review, which models did the work and what
 it cost (usually **$0 extra**, because free models and your subscriptions come first).
+
+### 🎬 Highlight reels: post what you built
+When a task finishes, click **🎬 Make a reel** on the "Finished" line (or type `/reel`). Sway turns the chat into a
+~25-second video: your prompt typing out, every file it edited and command it ran ticking past, the result (the last
+screenshot, or the biggest change as code) with the tests that pass, a receipt (time, files, lines, what it cost),
+and an end card. Pick **vertical 9:16** for TikTok, Shorts and Reels or **wide 16:9** for X and YouTube, copy the
+ready-made caption, and click **Save video**: an MP4 lands in `Videos/Sway`. It's recorded inside the app (no
+ffmpeg, no upload, no account) with a small Sway watermark.
 
 ### ✅ Checked before it counts as done
 - Every result is checked against **what you actually asked**, not just whether it compiled. Work that's unfinished,

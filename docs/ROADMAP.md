@@ -34,7 +34,7 @@ Goal: people download Sway, get a first win in a minute, and tell others. The pi
       over in the chat with that agent's conversation and keeps working, with no command to type
 - [ ] **Real leaderboard:** which free model actually does best on your own code, plus an opt-in community board
       by task type, posted weekly
-- [ ] **Highlight reels:** one click turns a finished build into a 30-second video for TikTok/X/Shorts, with a
+- [x] **Highlight reels:** one click turns a finished build into a ~25-second video for TikTok/X/Shorts, with a
       small Sway watermark
 - [ ] **Game-dev mode:** live link to Roblox Studio and Unreal, the agent playtests from screenshots
 

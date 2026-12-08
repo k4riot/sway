@@ -22,6 +22,7 @@ import { openSetup } from './setup.js';
 
 const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 import { handoffTitle } from './handoff.js';
+import { showReel } from './reelui.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
@@ -1364,6 +1365,7 @@ class App {
         this.runStart = Date.now();
         this.runToolCount = 0;
         this.runErrCount = 0;
+        this.runBuilt = 0;
         if (this.settings.showLifecycle !== false) t.lifecycle('start', `Started${this.state.model ? ` · ${this.state.model.name || this.state.model.id}` : ''}`);
         this.state.isStreaming = true;
         this.composer.refresh();
@@ -1376,7 +1378,11 @@ class App {
         if (this.settings.showLifecycle !== false) {
           if (ev.aborted) { t.lifecycle('stop', 'Stopped', sum); if (!this.retryAborted) { this.queue?.event('aborted'); this.autopilot?.aborted(); } }
           else if (this.routeErr) { t.lifecycle('err', 'Ended with an error', one(this.routeErr)); this.notify?.send('error', 'Sway · Task stopped with an error', this.routeErr); this.queue?.event('error', this.routeErr); if (!this.#hasFallback()) this.autopilot?.failed(); }
-          else t.lifecycle(this.runErrCount ? 'warn' : 'ok', this.runErrCount ? 'Finished · some tools failed' : 'Finished', sum);
+          else {
+            const line = t.lifecycle(this.runErrCount ? 'warn' : 'ok', this.runErrCount ? 'Finished · some tools failed' : 'Finished', sum);
+            // Something got built: offer the one-click highlight reel right on the "Finished" line.
+            if (this.runBuilt && line?.append && this.settings.reelOffer !== false) line.append(h('button.life-reel', { title: 'Turn this task into a short video for TikTok, Shorts, Reels or X', on: { click: () => showReel(this) } }, '🎬 Make a reel'));
+          }
         }
       }
         this.state.isStreaming = false;
@@ -1427,6 +1433,7 @@ class App {
         break;
       case 'tool_execution_start':
         this.runToolCount = (this.runToolCount || 0) + 1;
+        if (ev.toolName === 'edit' || ev.toolName === 'write') this.runBuilt = (this.runBuilt || 0) + 1;
         t.toolStart(ev);
         this.progress.observeToolCall({ name: ev.toolName, arguments: ev.args });
         break;

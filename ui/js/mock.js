@@ -436,6 +436,7 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'pty_write': setTimeout(() => emit('pty-data', { id: args.id, data: args.data === '\r' ? '\r\n> ' : args.data }), 0); return null;
         case 'pty_resize': return null;
         case 'pty_kill': setTimeout(() => emit('pty-exit', { id: args.id, code: 0 }), 50); return null;
+        case 'save_reel': return `C:\\Users\\dev\\Videos\\Sway\\${args.name}.${args.ext}`;
         case 'agent_transcript': return args.tool === 'claude' ? 'User: add a dark mode toggle to the settings page\n\nAgent: On it.\n[used Edit: {"file_path":"styles.css"}]' : '';
         case 'list_tools': return [
           { id: 'pi', name: 'pi', maker: 'Earendil', path: 'C:\\Users\\dev\\.pi\\agent\\bin\\pi.cmd', privateIsolated: true, custom: false },

@@ -24,6 +24,11 @@ All notable changes to Sway. The newest changes are at the top.
   real state of the files first. "Stay here" cancels it; a **Hand off** button in the terminal bar does it on demand;
   a switch on the Terminal mode screen turns it off. Hand-off chats are titled after the task (↪ …).
 
+- **Highlight reels.** One click on a finished task (the 🎬 button on the "Finished" line, or `/reel`) turns it into
+  a ~25-second video: the prompt, the files edited and commands run, the result with passing tests, a receipt of
+  time, files, lines and cost, and an end card. Vertical 9:16 or wide 16:9, a ready-to-paste caption, saved as an
+  MP4 in `Videos/Sway`. Recorded in the app with no ffmpeg or upload; includes a small Sway watermark.
+
 ### Fixed
 - An unattended queue no longer hangs when no model is available at all: the task is marked as needing attention
   (or, with Night shift, waits for the reset).

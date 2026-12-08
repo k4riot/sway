@@ -631,6 +631,41 @@ async fn graphify_hook(cwd: String, on: bool) -> Result<(), String> {
     graphify::hook(&cwd, on)
 }
 
+/// Highlight reels: writes a recorded video to Videos/Sway (a new name if one is taken) and returns its path.
+#[tauri::command]
+async fn save_reel(name: String, ext: String, data: String) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_bytes())
+        .map_err(|e| format!("bad video data: {e}"))?;
+    let ext = if ext == "webm" { "webm" } else { "mp4" };
+    let dir = platform::home_dir().join("Videos").join("Sway");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = reel_path(&dir, &name, ext);
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(clean_path(&path))
+}
+
+/// A free file name for a reel: the task's words (letters, digits, '-', '_', spaces), then -2, -3... if taken.
+fn reel_path(dir: &std::path::Path, name: &str, ext: &str) -> std::path::PathBuf {
+    let mut stem: String = name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
+        .take(64)
+        .collect();
+    stem = stem.trim().to_string();
+    if stem.is_empty() {
+        stem = "sway-reel".into();
+    }
+    let mut path = dir.join(format!("{stem}.{ext}"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{stem}-{n}.{ext}"));
+        n += 1;
+    }
+    path
+}
+
 /// Hand-off: the latest conversation a terminal-mode agent (Claude Code, Codex) had in this folder, as text.
 #[tauri::command]
 async fn agent_transcript(tool: String, cwd: String) -> String {
@@ -1322,6 +1357,7 @@ fn main() {
             quickstart_folder,
             keep_awake,
             agent_transcript,
+            save_reel,
             voice_type,
         ])
         .build(tauri::generate_context!())
@@ -1334,4 +1370,20 @@ fn main() {
                 let _ = platform::keep_awake(false);
             }
         });
+}
+
+#[cfg(test)]
+mod reel_tests {
+    #[test]
+    fn reel_names_are_safe_and_never_overwrite() {
+        let dir = std::env::temp_dir().join(format!("sway-reel-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = super::reel_path(&dir, "Make a snake game: now!/../x", "mp4");
+        assert_eq!(p.file_name().unwrap().to_str().unwrap(), "Make a snake game nowx.mp4");
+        std::fs::write(&p, b"x").unwrap();
+        let p2 = super::reel_path(&dir, "Make a snake game: now!/../x", "mp4");
+        assert!(p2.to_str().unwrap().ends_with("nowx-2.mp4"));
+        assert!(super::reel_path(&dir, "///", "webm").to_str().unwrap().ends_with("sway-reel.webm"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
