@@ -28,7 +28,7 @@ Goal: people download Sway, get a first win in a minute, and tell others. The pi
 - [ ] Phone remote: start and check tasks from a phone
 
 ## Phase 3: features only Sway has
-- [ ] **Night shift:** queue tasks before bed; when free quotas run out, wait for the reset and keep going; wake
+- [x] **Night shift:** queue tasks before bed; when free quotas run out, wait for the reset and keep going; wake
       up to tested results and a "$0 spent" receipt
 - [ ] **Automatic hand-off:** when Claude Code or Codex hits its limit mid-task, move the live session to another
       agent and keep working, with no command to type

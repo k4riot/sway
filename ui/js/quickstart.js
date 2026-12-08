@@ -121,7 +121,7 @@ export class QuickStart {
       } catch { /* keep the current model */ }
     }
     const using = this.app.state.model || model;
-    this.body.replaceChildren(
+    this.body.replaceChildren(...[
       this.hero(way ? `You're in with ${way.name}` : 'You\'re ready', 'Pick a first task and watch Sway build it. It takes about a minute, and you\'ll see every step.'),
       using ? h('div.qs-model', 'Model: ', h('b', using.name || using.id), isFree(using) ? h('span.pill.ok', 'Free') : null,
         h('span.qs-model-note', 'If it hits a limit, Sway switches to your next model by itself.')) : null,
@@ -130,7 +130,7 @@ export class QuickStart {
       h('div.qs-more',
         h('button.cx-link', { on: { click: () => this.finish({ openFolder: true }) } }, 'Use my own project folder instead →'),
         h('span.spacer'),
-        h('button.cx-link.qs-skip', { on: { click: () => this.finish() } }, 'Skip for now')));
+        h('button.cx-link.qs-skip', { on: { click: () => this.finish() } }, 'Skip for now'))].filter(Boolean));
   }
 
   async runStarter(s) {

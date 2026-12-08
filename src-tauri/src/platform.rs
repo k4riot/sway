@@ -140,3 +140,41 @@ fn is_executable(p: &Path) -> bool {
         _ => false,
     }
 }
+
+/// Keeps the PC from going to sleep while Night shift has work queued (the screen may still turn off).
+/// Windows: a hidden PowerShell holds SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) until it
+/// is stopped; the request ends with that process, so nothing is left behind if Sway closes or crashes.
+static AWAKE: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+
+pub fn keep_awake(on: bool) -> Result<bool, String> {
+    let mut guard = AWAKE.lock().map_err(|_| "keep-awake lock poisoned".to_string())?;
+    if let Some(child) = guard.as_mut() {
+        if !on {
+            let _ = child.kill();
+            let _ = child.wait();
+            *guard = None;
+            return Ok(false);
+        }
+        if matches!(child.try_wait(), Ok(None)) {
+            return Ok(true); // already holding
+        }
+        *guard = None;
+    }
+    if !on {
+        return Ok(false);
+    }
+    #[cfg(windows)]
+    {
+        let script = "Add-Type -Name P -Namespace SwayAwake -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);'; [void][SwayAwake.P]::SetThreadExecutionState([uint32]2147483649); while ($true) { Start-Sleep -Seconds 300 }";
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+        hide_console(&mut cmd);
+        let child = cmd.spawn().map_err(|e| format!("Couldn't keep the PC awake: {e}"))?;
+        *guard = Some(child);
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(false)
+    }
+}

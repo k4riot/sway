@@ -361,7 +361,18 @@ class App {
 
   setModelState(model) {
     this.state.model = model;
+    this.queue?.noteModel?.(model);
     this.renderModelChip();
+  }
+
+  /** How long until the first model Sway may use is out of its quota bench: 0 when one is usable now. */
+  modelsBackIn() {
+    const models = this.modelsCache?.all || [];
+    const route = this.effectiveRoute();
+    const pool = [...(route ? this.router.members(route, models) : []), ...this.overflowModels({})];
+    if (!pool.length) return 0;
+    const left = pool.map((m) => this.router.cooldownLeft(keyOf(m)) || 0);
+    return left.some((ms) => ms <= 0) ? 0 : Math.min(...left);
   }
 
   renderRoutingButton() {
@@ -1180,8 +1191,10 @@ class App {
       } else {
         const soonest = Math.min(...members.map((m) => this.router.cooldownLeft(keyOf(m)) || Infinity));
         const when = Number.isFinite(soonest) ? ` The first one is back ${this.#whenBack(soonest)}.` : '';
+        if (this.queue?.current && this.queue.cfg().nightShift) { this.queue.event('nomodel', Number.isFinite(soonest) ? soonest : 30 * 60e3); return false; }
         this.transcript.notice('err', `<b>No model available right now.</b> Every model ${route.implicit ? 'you use' : `in “${esc(route.name)}”`} is out of quota or credit, and no other connected model is free to take over.${when}`,
           [{ label: 'Add a provider', run: () => this.connect.show() }, { label: 'Try anyway', run: () => { for (const m of members) this.router.clearCooldown(keyOf(m)); this.sendPrompt(message, images); } }]);
+        this.queue?.event('nomodel', soonest);
         return false;
       }
     }

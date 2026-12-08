@@ -1753,3 +1753,22 @@ button.pm-tier:hover { border-color: var(--accent); color: var(--text); }
 .qs-model-note { color: var(--muted); font-size: 12.5px; }
 .qs-more { display: flex; align-items: center; gap: 18px; margin: 26px 0 40px; }
 .qs-skip { color: var(--muted); }
+
+/* ------------------------------------------------------------------ Night shift */
+.ns-toggle { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--panel) 70%, transparent); }
+.ns-toggle b { font-weight: 650; }
+.ns-last { margin-top: 4px; font-size: 12.5px; }
+.qu-item.s-sleeping { border-color: color-mix(in srgb, var(--c-warn) 35%, var(--border)); }
+.ns-body { display: flex; flex-direction: column; gap: 14px; min-width: min(560px, 86vw); }
+.ns-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.ns-stat { border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+.ns-stat b { font-size: 22px; font-weight: 680; }
+.ns-stat span { color: var(--muted); font-size: 12.5px; }
+.ns-cost { border-radius: 12px; padding: 12px 14px; font-weight: 600; background: color-mix(in srgb, var(--c-warn) 12%, transparent); }
+.ns-cost.free { background: color-mix(in srgb, var(--c-ok) 14%, transparent); color: var(--text); }
+.ns-p { margin: 0; color: var(--text-2); font-size: 13.5px; line-height: 1.5; }
+.ns-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow: auto; }
+.ns-item { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: center; font-size: 13px; padding: 6px 2px; border-bottom: 1px solid var(--border); }
+.ns-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.ns-item.s-done .ns-dot { background: var(--c-ok); } .ns-item.s-review .ns-dot { background: var(--c-warn); } .ns-item.s-failed .ns-dot { background: var(--c-err); }
+.ns-meta { color: var(--muted); font-size: 12px; white-space: nowrap; }

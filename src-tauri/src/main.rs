@@ -630,6 +630,12 @@ async fn graphify_hook(cwd: String, on: bool) -> Result<(), String> {
     graphify::hook(&cwd, on)
 }
 
+/// Night shift: keeps the PC awake while queued work is waiting for a quota reset. Returns whether it's held.
+#[tauri::command]
+fn keep_awake(on: bool) -> Result<bool, String> {
+    platform::keep_awake(on)
+}
+
 /// Creates an empty ~/Projects folder for the first-run starter task and returns it.
 #[tauri::command]
 fn quickstart_folder(name: String) -> Result<String, String> {
@@ -1307,6 +1313,7 @@ fn main() {
             ollama_ensure,
             clone_starter,
             quickstart_folder,
+            keep_awake,
             voice_type,
         ])
         .build(tauri::generate_context!())
@@ -1316,6 +1323,7 @@ fn main() {
                 app.state::<AppState>().pty.kill_all();
                 app.state::<AppState>().swarm.stop_all();
                 app.state::<AppState>().pi.stop();
+                let _ = platform::keep_awake(false);
             }
         });
 }

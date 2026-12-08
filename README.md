@@ -254,6 +254,13 @@ show up even when your PATH is out of date. Anything else can be added with **Ad
   countdown (you choose how long, or have it wait for you).
 - **Turn it off** and it finishes into a final result: nothing half-done, all tests passing, a README, a summary.
 
+### 🌙 Night shift: it keeps working while you sleep
+Line up tasks in the queue, switch on **Night shift** (or type `/nightshift <task>`) and go to bed. When every model
+runs out of quota, Sway doesn't stop: it reads when each provider's limit resets, waits for the first one, and picks
+the task up exactly where it stopped. It keeps the PC awake while work is waiting, moves on without waiting for your
+sign-offs, and leaves a **morning report**: what got done, what needs your review, which models did the work and what
+it cost (usually **$0 extra**, because free models and your subscriptions come first).
+
 ### ✅ Checked before it counts as done
 - Every result is checked against **what you actually asked**, not just whether it compiled. Work that's unfinished,
   skipped an install, hid an error or was never looked at goes back automatically (to the same model, then a stronger
@@ -431,6 +438,7 @@ Requirements are listed under [Install](#install).
 | Give a model its own personality or rules | Routing → Models → **Instructions** |
 | Stop worrying about rate limits | nothing: auto failover is on by default |
 | Use several accounts for one provider | Providers → **Accounts** on that provider |
+| Work through a list of tasks overnight, through quota limits | `/nightshift <task>`, or Queue → **Night shift** |
 | Split a big task across several models at once | Type it, then press the parallel agents button (or `/swarm <task>`) |
 | Undo what the agent did | Hover your message → **Rewind** (or `/rewind`) |
 | See what each model did and saved | `/stats` (brain stats) and `/usage` (usage meter) |

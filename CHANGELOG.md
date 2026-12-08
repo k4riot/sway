@@ -10,6 +10,16 @@ All notable changes to Sway. The newest changes are at the top.
   Claude or ChatGPT subscription), and Sway picks a good model from it and offers three ready-made first tasks (a
   mini game, a personal website, a handy tool) that it builds in a fresh project folder and opens for you. API keys,
   gateways and local models are one click away ("More ways"); the full tour is still `/setup`.
+- **Night shift: the queue keeps going through quota limits.** Turn it on in the queue (or `/nightshift <task>`).
+  When every model is out of quota, the current task waits for the first reset (Sway reads the reset times from the
+  providers' errors) and then carries on where it stopped, instead of failing. Sway keeps the PC awake while work is
+  waiting (switchable), picks a night shift back up after a restart, and finishes with a morning report: tasks done,
+  to review and needing attention, how long it waited, which models did the work, and the extra cost (pay-as-you-go
+  keys only; free models and subscriptions count as $0).
+
+### Fixed
+- An unattended queue no longer hangs when no model is available at all: the task is marked as needing attention
+  (or, with Night shift, waits for the reset).
 
 ## 1.0.1 · 2026-12-07
 
