@@ -23,6 +23,7 @@ import { openSetup } from './setup.js';
 const one = (s, n = 140) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 import { handoffTitle } from './handoff.js';
 import { showReel } from './reelui.js';
+import { Compare } from './compare.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
@@ -88,6 +89,7 @@ class App {
     this.insights = new Insights(this);
     this.rewind = new Rewind(this);
     this.swarm = new Swarm(this);
+    this.compare = new Compare(this);
     this.launcher = new TerminalLauncher(this);
     this.connect = new ConnectView(this);
     this.quickstart = new QuickStart(this);

@@ -361,6 +361,12 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'swarm_worktree_remove': case 'swarm_stop': return null;
         case 'swarm_start': (window.__workers ||= {})[args.id] = true; return null;
         case 'swarm_merge': return { id: args.id, files: [`src/${args.id}/mod.rs`, `src/${args.id}/tests.rs`], conflicts: args.id.endsWith('3') ? ['src/lib.rs'] : [], error: null };
+        case 'swarm_diff': {
+          const n = args.id.charCodeAt(args.id.length - 1) % 3;
+          const files = [{ path: 'src/residency.rs', add: 8 + n * 5, del: 2 + n, binary: false }, { path: 'tests/residency.rs', add: 20 + n * 9, del: 0, binary: false }].slice(0, 1 + (n > 0 ? 1 : 0));
+          const patch = `diff --git a/src/residency.rs b/src/residency.rs\n--- a/src/residency.rs\n+++ b/src/residency.rs\n@@ -40,7 +40,${9 + n} @@ impl ResidencyPolicy {\n     pub fn budget(&self) -> u64 {\n-        self.vram_total * 85 / 100\n+        let pct = if self.small_memory { ${72 - n * 4} } else { 85 };\n+        self.vram_total * pct / 100\n     }\n` + (files[1] ? `diff --git a/tests/residency.rs b/tests/residency.rs\nnew file mode 100644\n--- /dev/null\n+++ b/tests/residency.rs\n@@ -0,0 +1,4 @@\n+#[test]\n+fn small_memory_budget() {\n+    assert_eq!(policy(8).budget(), 5_760);\n+}\n` : '');
+          return { files, add: files.reduce((a, f) => a + f.add, 0), del: files.reduce((a, f) => a + f.del, 0), patch, truncated: false };
+        }
         case 'swarm_send': {
           const cmd = JSON.parse(args.line); const wid = args.id;
           const wout = (rec, ms) => setTimeout(() => emit('swarm-line', { id: wid, line: JSON.stringify(rec) }), ms);
@@ -371,6 +377,12 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
             const step = plan ? 300 : 500 + (wid.charCodeAt(wid.length - 1) % 3) * 300;
             const names = ['read', 'grep', 'edit', 'bash', 'edit', 'read', 'edit', 'bash', 'edit'];
             for (let i = 0; i < tools; i++) wout({ type: 'tool_execution_start', toolCallId: wid + i, toolName: names[i], args: names[i] === 'bash' ? { command: 'cargo test' } : { path: `src/part${i}.rs` } }, step * (i + 1));
+            if (/You are judging \d+ versions/.test(cmd.message)) {
+              wout({ type: 'tool_execution_start', toolCallId: wid + 'j', toolName: 'read', args: { path: 'src/residency.rs' } }, 400);
+              wout({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '{"pick": 2, "why": "Version 2 lowers the budget on small GPUs and adds a regression test; version 1 has no test and version 3 cuts the budget more than the task asked.", "scores": [6, 9, 7]}' }], stopReason: 'stop', usage: { input: 12000, output: 300 } } }, 1600);
+              wout({ type: 'agent_settled', aborted: false }, 1650);
+              return null;
+            }
             const text = plan ? JSON.stringify({ parts: [{ title: 'Renderer resize fix', task: 'Fix the fence stall on resize', files: ['src/renderer/resize.rs'] }, { title: 'Residency budget', task: 'Lower texture residency on small GPUs', files: ['src/residency.rs'] }, { title: 'Tests', task: 'Add regression tests', files: ['tests/resize.rs'] }] }) : 'Changed the files for my part and ran the tests: all passing.';
             const fail = !plan && wid === 'w2' && !window.__failedOnce;
             if (fail) window.__failedOnce = true;

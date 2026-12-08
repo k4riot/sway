@@ -305,6 +305,66 @@ pub fn worktree_merge(cwd: &Path, id: &str, base: &str) -> Result<MergeResult, S
     Ok(res)
 }
 
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FileStat {
+    pub path: String,
+    pub add: u32,
+    pub del: u32,
+    pub binary: bool,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeDiff {
+    pub files: Vec<FileStat>,
+    pub add: u32,
+    pub del: u32,
+    /// The unified diff (cut off past PATCH_MAX bytes).
+    pub patch: String,
+    pub truncated: bool,
+}
+
+const PATCH_MAX: usize = 400_000;
+
+/// Parses `git diff --numstat` ("12\t3\tpath", "-\t-\tpath" for binary files).
+pub fn parse_numstat(out: &str) -> Vec<FileStat> {
+    out.lines()
+        .filter_map(|l| {
+            let mut it = l.splitn(3, '\t');
+            let (a, d, p) = (it.next()?, it.next()?, it.next()?);
+            if p.is_empty() {
+                return None;
+            }
+            let binary = a == "-" || d == "-";
+            Some(FileStat { path: p.to_string(), add: a.parse().unwrap_or(0), del: d.parse().unwrap_or(0), binary })
+        })
+        .collect()
+}
+
+/// What one agent changed in its working copy, compared with where it started (for side-by-side review).
+pub fn worktree_diff(cwd: &Path, id: &str, base: &str) -> Result<WorktreeDiff, String> {
+    if !valid_id(id) || !base.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Invalid worker".into());
+    }
+    let dir = swarm_root(cwd).join(id);
+    if !dir.exists() {
+        return Err("That working copy is gone".into());
+    }
+    let _ = git(&["add", "-A"], Some(&dir), &[]);
+    let files = parse_numstat(&git(&["diff", "--cached", "--numstat", base], Some(&dir), &[])?.stdout);
+    let mut patch = git(&["diff", "--cached", "--no-color", base], Some(&dir), &[])?.stdout;
+    let truncated = patch.len() > PATCH_MAX;
+    if truncated {
+        let mut cut = PATCH_MAX;
+        while !patch.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        patch.truncate(cut);
+    }
+    Ok(WorktreeDiff { add: files.iter().map(|f| f.add).sum(), del: files.iter().map(|f| f.del).sum(), files, patch, truncated })
+}
+
 pub fn worktree_remove(cwd: &Path, id: &str) -> Result<(), String> {
     if !valid_id(id) {
         return Err("Invalid worker".into());
@@ -323,6 +383,15 @@ mod tests {
 
     fn have_git() -> bool {
         git(&["--version"], None, &[]).map(|o| o.ok).unwrap_or(false)
+    }
+
+    #[test]
+    fn numstat_parsing() {
+        let f = parse_numstat("12\t3\tsrc/a.rs\n-\t-\tlogo.png\n0\t7\told name.txt\n");
+        assert_eq!(f.len(), 3);
+        assert_eq!((f[0].add, f[0].del, f[0].binary), (12, 3, false));
+        assert!(f[1].binary);
+        assert_eq!(f[2].path, "old name.txt");
     }
 
     #[test]
@@ -361,6 +430,10 @@ mod tests {
         let w2 = PathBuf::from(worktree_add(&dir, "w2", &base).unwrap());
         fs::write(w1.join("a.txt"), "a changed\n").unwrap();
         fs::write(w2.join("c.txt"), "new\n").unwrap();
+        let d1 = worktree_diff(&dir, "w1", &base).unwrap();
+        assert_eq!((d1.files.len(), d1.add, d1.del), (1, 1, 1));
+        assert!(d1.patch.contains("+a changed"));
+        assert_eq!(worktree_diff(&dir, "w2", &base).unwrap().files[0].path, "c.txt");
         let r1 = worktree_merge(&dir, "w1", &base).unwrap();
         let r2 = worktree_merge(&dir, "w2", &base).unwrap();
         assert_eq!(r1.files, vec!["a.txt"]);

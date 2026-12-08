@@ -22,7 +22,7 @@ Goal: people download Sway, get a first win in a minute, and tell others. The pi
 - [x] Parallel agents (already in Sway: `/swarm`, each agent in its own git worktree)
 - [x] Voice input (already in Sway: mic button or Ctrl+Shift+Space)
 - [x] Second-model review (already in Sway: Routing → Failover → Advisor)
-- [ ] Compare models: one task on 2-4 models side by side, keep the best
+- [x] Compare models: one task on 2-4 models side by side, an AI judge, keep the best
 - [ ] Review flow: diff review with line comments, one-click GitHub pull request
 - [ ] Scheduled tasks ("every morning, fix failing tests")
 - [ ] Phone remote: start and check tasks from a phone

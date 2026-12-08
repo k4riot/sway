@@ -342,6 +342,12 @@ async fn swarm_merge(cwd: String, id: String, base: String) -> Result<gitops::Me
     blocking(move || gitops::worktree_merge(Path::new(&cwd), &id, &base)).await
 }
 
+/// Compare models: what one contender changed in its own working copy.
+#[tauri::command]
+async fn swarm_diff(cwd: String, id: String, base: String) -> Result<gitops::WorktreeDiff, String> {
+    blocking(move || gitops::worktree_diff(Path::new(&cwd), &id, &base)).await
+}
+
 #[tauri::command]
 async fn swarm_worktree_remove(cwd: String, id: String) -> Result<(), String> {
     blocking(move || gitops::worktree_remove(Path::new(&cwd), &id)).await
@@ -1358,6 +1364,7 @@ fn main() {
             keep_awake,
             agent_transcript,
             save_reel,
+            swarm_diff,
             voice_type,
         ])
         .build(tauri::generate_context!())

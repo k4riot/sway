@@ -50,6 +50,11 @@ export class Composer {
       if (t && !t.startsWith('/')) { this.setText('', true); this.app.swarm.run(t); }
       else { this.setText('/swarm ', true); this.#onInput(); }
     });
+    document.getElementById('btn-compare')?.addEventListener('click', () => {
+      const t = this.input.value.trim();
+      const task = t && !t.startsWith('/') ? t : '';
+      this.app.compare.open(task).then(() => { if (task && this.app.compare.active) this.setText('', true); });
+    });
     document.addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && e.code === 'Space') { e.preventDefault(); this.app.voice(); } });
     this.#setupDrop();
     this.refresh();

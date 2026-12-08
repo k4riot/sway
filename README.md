@@ -40,7 +40,7 @@ subscriptions, free models and local models together so you rarely pay a cent.
 
 ## 🆕 What's new
 
-**Latest:** 🎬 **Highlight reels**: one click turns a finished task into a short video to post · 🔀 **Automatic hand-off**: when Claude Code or Codex hits its usage limit in terminal mode, Sway carries
+**Latest:** 🆚 **Compare models**: one task on 2–4 models side by side, an AI judge, keep the best · 🎬 **Highlight reels**: one click turns a finished task into a short video to post · 🔀 **Automatic hand-off**: when Claude Code or Codex hits its usage limit in terminal mode, Sway carries
 on with the same task in the chat · 🌙 **Night shift** · 🚀 **Quick start** · ♾️ **Chats that never end**: no more constant compacting on small models, and the full history stays
 searchable · 📦 **One-click setup**: the installer now sets up Node.js and pi by itself · **1.0.0:** ♾️ **Autopilot**: switch it on, answer an in-depth interview about what you want, then walk away while
 Sway builds, tests, looks at and keeps improving the work until you turn it off · ✅ every result is **checked against
@@ -268,6 +268,13 @@ runs out of quota, Sway doesn't stop: it reads when each provider's limit resets
 the task up exactly where it stopped. It keeps the PC awake while work is waiting, moves on without waiting for your
 sign-offs, and leaves a **morning report**: what got done, what needs your review, which models did the work and what
 it cost (usually **$0 extra**, because free models and your subscriptions come first).
+
+### 🆚 Compare models: keep the best version
+Not sure which model will do a task best? Click the compare button next to the chat box (or type `/compare <task>`),
+tick 2 to 4 models and start. Each one does the whole task in its own copy of your project, side by side, live.
+When they finish you see what each changed (files, lines, the full diff, its own summary), another model judges the
+anonymous versions and picks one with a short reason, and you click **Keep this one**: only that version's edits land
+in your project, with a rewind point first. Your project isn't touched until you choose.
 
 ### 🎬 Highlight reels: post what you built
 When a task finishes, click **🎬 Make a reel** on the "Finished" line (or type `/reel`). Sway turns the chat into a

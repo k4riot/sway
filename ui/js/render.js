@@ -343,7 +343,7 @@ function patchStats(patch) {
   return { add, del };
 }
 
-function diffEl(patch) {
+export function diffEl(patch) {
   const box = h('div.diff');
   for (const line of String(patch).split('\n')) {
     let cls = '';

@@ -2,6 +2,14 @@
 
 All notable changes to Sway. The newest changes are at the top.
 
+## Unreleased
+
+### Added
+- **Compare models.** Run one task on 2–4 models at once (the new button next to the chat box, or `/compare`). Each
+  works in its own copy of the project, side by side and live. When they're done you get each version's files, line
+  counts, full diff and summary; another model judges the anonymous versions and picks one with a reason (switchable),
+  and **Keep this one** brings only that version into your project, after a rewind point.
+
 ## 1.1.0 · 2026-12-08
 
 ### Added
