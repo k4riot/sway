@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<title>Sway remote</title>
+<style>
+  :root { color-scheme: dark; --bg: #111; --panel: #1b1b1b; --line: #2b2b2b; --text: #eee; --muted: #9a9a9a; --accent: #e07a4f; --ok: #4ade80; --err: #f87171; --warn: #fbbf24; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 132px); }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: rgba(17,17,17,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .logo { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #f39a6b, #c4552a); display: grid; place-items: center; font-weight: 800; color: #fff; }
+  .head { flex: 1; min-width: 0; }
+  .title { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
+  .dot.working { background: var(--accent); animation: p 1.2s infinite; } .dot.done { background: var(--ok); } .dot.needs { background: var(--warn); }
+  @keyframes p { 50% { opacity: .35; } }
+  main { padding: 12px 14px; display: grid; gap: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .signoff { border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.08); }
+  .row { display: flex; gap: 8px; }
+  button { font: inherit; border: 1px solid var(--line); background: #262626; color: var(--text); border-radius: 10px; padding: 10px 14px; }
+  button.primary { background: var(--text); color: #111; border-color: var(--text); font-weight: 650; }
+  button.danger { color: var(--err); }
+  .msg { padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+  .msg.user { background: #262626; margin-left: 28px; }
+  .msg .who { font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+  .now { color: var(--accent); font-size: 13px; }
+  .q { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .q:first-of-type { border-top: 0; }
+  .q span:last-child { color: var(--muted); white-space: nowrap; }
+  .h { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 6px; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px); background: rgba(17,17,17,.96); border-top: 1px solid var(--line); display: grid; gap: 8px; }
+  textarea { width: 100%; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; resize: none; }
+  .err { color: var(--err); text-align: center; padding: 30px 10px; }
+  .tiny { color: var(--muted); font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">≈</div>
+  <div class="head"><div class="title" id="title">Sway</div><div class="sub" id="sub">Connecting…</div></div>
+  <button class="danger" id="stop" hidden>Stop</button>
+</header>
+<main id="main"><div class="tiny">Connecting to Sway on your PC…</div></main>
+<footer>
+  <textarea id="box" rows="2" placeholder="Tell Sway what to do…"></textarea>
+  <div class="row"><button id="queue" style="flex:1">Add to queue</button><button class="primary" id="send" style="flex:2">Send</button></div>
+</footer>
+<script>
+  const key = new URLSearchParams(location.search).get('k') || '';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  let failures = 0;
+  async function cmd(body) {
+    try {
+      const r = await fetch('/api/cmd?k=' + encodeURIComponent(key), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(r.status);
+      setTimeout(poll, 400);
+      return true;
+    } catch (e) { alert('Couldn\'t reach Sway. Is your PC on and Sway open?'); return false; }
+  }
+  function render(s) {
+    $('title').textContent = s.title || 'Sway';
+    $('sub').innerHTML = `<span class="dot ${esc(s.state)}"></span>${esc(s.stateLabel || 'Ready')}${s.model ? ' · ' + esc(s.model) : ''}${s.folder ? ' · ' + esc(s.folder) : ''}`;
+    $('stop').hidden = s.state !== 'working';
+    const parts = [];
+    if (s.signoff) parts.push(`<div class="card signoff"><div class="h">Waiting for you</div><div>${esc(s.signoff)}</div><div class="row" style="margin-top:10px"><button class="primary" style="flex:1" onclick="cmd({type:'approve'})">Yes, done</button><button style="flex:1" onclick="cmd({type:'reject'})">No, keep going</button></div></div>`);
+    if (s.question) parts.push(`<div class="card signoff"><div class="h">Sway is asking</div><div>${esc(s.question)}</div><div class="tiny" style="margin-top:6px">Answer it on your PC.</div></div>`);
+    if (s.now && s.state === 'working') parts.push(`<div class="now">● ${esc(s.now)}</div>`);
+    for (const m of s.messages || []) parts.push(`<div class="msg ${m.role === 'user' ? 'user' : ''}"><div class="who">${m.role === 'user' ? 'You' : esc(m.model || 'Sway')}</div>${esc(m.text)}</div>`);
+    if (s.queue && s.queue.length) parts.push(`<div class="card"><div class="h">Queue</div>${s.queue.map((q) => `<div class="q"><span>${esc(q.text)}</span><span>${esc(q.status)}</span></div>`).join('')}</div>`);
+    if (!parts.length) parts.push('<div class="tiny">Nothing here yet. Send Sway a task below.</div>');
+    const atBottom = innerHeight + scrollY >= document.body.scrollHeight - 40;
+    $('main').innerHTML = parts.join('');
+    if (atBottom) scrollTo(0, document.body.scrollHeight);
+  }
+  async function poll() {
+    try {
+      const r = await fetch('/api/state?k=' + encodeURIComponent(key), { cache: 'no-store' });
+      if (r.status === 403) { $('main').innerHTML = '<div class="err">This link isn\'t valid anymore. Turn the phone remote on again in Sway and open the new link.</div>'; return; }
+      render(await r.json());
+      failures = 0;
+    } catch (e) {
+      if (++failures > 2) $('sub').textContent = 'Can\'t reach Sway right now. Retrying…';
+    }
+  }
+  $('send').onclick = async () => { const t = $('box').value.trim(); if (t && await cmd({ type: 'prompt', text: t })) $('box').value = ''; };
+  $('queue').onclick = async () => { const t = $('box').value.trim(); if (t && await cmd({ type: 'queue', text: t })) $('box').value = ''; };
+  $('stop').onclick = () => cmd({ type: 'stop' });
+  poll();
+  setInterval(poll, 2500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+</script>
+</body>
+</html>

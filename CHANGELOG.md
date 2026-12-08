@@ -22,6 +22,9 @@ All notable changes to Sway. The newest changes are at the top.
   file; click any line to comment and send the comments to the agent; commit; or **Open pull request** (new branch,
   commit, push and PR with the GitHub CLI, description filled in). `/issue 42` hands a GitHub issue to the agent and
   the pull request then closes it.
+- **Phone remote.** `/phone` shows a QR code: on the same Wi-Fi, your phone sees what Sway is doing, the latest
+  messages and the queue, can send a task or add to the queue, answer a sign-off and stop a run. Off by default;
+  the link carries a random key.
 - **Work modes.** One click (the Mode chip by the chat box, or `/mode`): **App builder** for people who don't code
   (plain words, always shows the result), **Learning** (explains each step, ends with an exercise), **Bug hunter**
   (failing test first, then the fix and the proof), **Data** (real numbers from your files, charts, cleaned copies)

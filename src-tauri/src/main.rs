@@ -17,6 +17,7 @@ mod tray;
 mod policy;
 mod preview;
 mod review;
+mod remote;
 mod gitops;
 mod swarm;
 mod workflows;
@@ -772,6 +773,27 @@ async fn which_tools(names: Vec<String>) -> std::collections::HashMap<String, bo
     })
     .await
     .unwrap_or_default()
+}
+
+/// Phone remote: start/stop the LAN page, and publish the app's state to it.
+#[tauri::command]
+fn remote_start(app: AppHandle) -> Result<remote::RemoteInfo, String> {
+    remote::start(&app)
+}
+
+#[tauri::command]
+fn remote_stop() {
+    remote::stop();
+}
+
+#[tauri::command]
+fn remote_status() -> Option<remote::RemoteInfo> {
+    remote::status()
+}
+
+#[tauri::command]
+fn remote_publish(json: String) {
+    remote::publish(json);
 }
 
 /// Organisation policy (policy.json), if an admin set one.
@@ -1553,6 +1575,10 @@ fn main() {
             autostart_get,
             set_tray_state,
             policy_get,
+            remote_start,
+            remote_stop,
+            remote_status,
+            remote_publish,
             which_tools,
             preview_start,
             review_diff,
@@ -1574,6 +1600,7 @@ fn main() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 preview::stop();
+                remote::stop();
                 app.state::<AppState>().pty.kill_all();
                 app.state::<AppState>().swarm.stop_all();
                 app.state::<AppState>().pi.stop();

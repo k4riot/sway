@@ -34,6 +34,7 @@ import { policyAllows } from './policy.js';
 import { Preview } from './preview.js';
 import { Review } from './review.js';
 import { Modes } from './modes.js';
+import { Remote } from './remote.js';
 captureErrors();
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
@@ -138,6 +139,7 @@ class App {
     this.preview = new Preview(this);
     this.review = new Review(this);
     this.modes = new Modes(this);
+    this.remote = new Remote(this);
     this.modes.render();
     this.autopilot = new Autopilot(this);
     this.autopilot.mount();
