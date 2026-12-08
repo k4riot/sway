@@ -37,7 +37,9 @@ jobs:
           }
       - name: PC control helper compiles and runs
         shell: pwsh
-        run: node --experimental-strip-types scripts/pc-smoke.mjs
+        run: |
+          node --experimental-strip-types scripts/pc-smoke.mjs
+          node --experimental-strip-types --test tests/guard.test.mjs
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test

@@ -1905,3 +1905,14 @@ button.pm-tier:hover { border-color: var(--accent); color: var(--text); }
 .st-now { color: var(--text-2); max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .st-now::before { content: '● '; color: #e07a4f; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
+.branch-chip { margin-left: 6px; padding: 1px 8px; border-radius: 999px; font: 11.5px/1.7 var(--font-mono); color: var(--muted); border: 1px solid var(--border); white-space: nowrap; }
+.branch-chip.dirty { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.life-chip { margin-left: 8px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text-2); font-size: 12px; cursor: pointer; }
+.life-chip:hover { border-color: rgba(224, 122, 79, .6); color: var(--text); }
+.life-chip .add { color: var(--ok); } .life-chip .del { color: var(--err); }
+.life-chip.undo { color: var(--muted); }
+.turn-diff { display: grid; gap: 10px; }
+.turn-files { display: grid; gap: 2px; font: 12px/1.5 var(--font-mono); }
+.turn-files div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 6px; }
+.turn-files .add { color: var(--ok); } .turn-files .del { color: var(--err); }
+.turn-diff .diff { max-height: 56vh; }

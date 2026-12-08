@@ -343,6 +343,12 @@ async fn swarm_merge(cwd: String, id: String, base: String) -> Result<gitops::Me
     blocking(move || gitops::worktree_merge(Path::new(&cwd), &id, &base)).await
 }
 
+/// Files changed (with the diff) since a rewind checkpoint.
+#[tauri::command]
+async fn checkpoint_patch(cwd: String, id: String) -> Result<gitops::WorktreeDiff, String> {
+    blocking(move || gitops::checkpoint_patch(Path::new(&cwd), &id)).await
+}
+
 /// @-mentions: the project's files (relative paths).
 #[tauri::command]
 async fn project_files(cwd: String) -> Result<Vec<String>, String> {
@@ -1394,6 +1400,7 @@ fn main() {
             save_reel,
             swarm_diff,
             project_files,
+            checkpoint_patch,
             autostart_get,
             set_tray_state,
             autostart_set,

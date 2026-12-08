@@ -40,6 +40,9 @@ export class Rewind {
     return list.find((c) => c.label === l)?.id || null;
   }
 
+  /** The checkpoint taken just before `text` was sent (or null). */
+  async idFor(text) { return this.#find(label(text)); }
+
   /** Undo everything after this message (the files go back to how they were when you sent it). */
   async toHere(text) { return this.toLabel(label(text)); }
 

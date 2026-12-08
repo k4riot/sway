@@ -208,7 +208,8 @@ New-Item -ItemType Directory -Force -Path $extDir | Out-Null
 Copy-Item (Join-Path $root 'extension\pi-app.ts') (Join-Path $extDir 'pi-app.ts') -Force
 Copy-Item (Join-Path $root 'extension\pi-brain.ts') (Join-Path $extDir 'pi-brain.ts') -Force
 Copy-Item (Join-Path $root 'extension\sway-context.ts') (Join-Path $extDir 'sway-context.ts') -Force
-Info "-> $extDir\pi-app.ts, pi-brain.ts, sway-context.ts"
+Copy-Item (Join-Path $root 'extension\sway-guard.ts') (Join-Path $extDir 'sway-guard.ts') -Force
+Info "-> $extDir\pi-app.ts, pi-brain.ts, sway-context.ts, sway-guard.ts"
 $brainDir = if ($env:PI_BRAIN_DIR) { $env:PI_BRAIN_DIR } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Pi Brain' }
 Info "Pi Brain vault: $brainDir (created on the first pi session; open it with /brain)"
 

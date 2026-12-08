@@ -1338,6 +1338,42 @@ class App {
     const chip = document.getElementById('cwd-chip');
     chip.textContent = this.state.cwd.replace(this.launch.home, '~');
     chip.title = `${this.state.cwd}\nClick to open another folder`;
+    this.refreshBranch();
+  }
+
+  /** The git branch badge next to the folder (with how many files have uncommitted changes). */
+  async refreshBranch() {
+    const el = document.getElementById('branch-chip');
+    if (!el || !this.state.cwd) return;
+    let r = null;
+    try { r = await invoke('repo_info', { cwd: this.state.cwd }); } catch { r = null; }
+    if (!r?.isRepo || !r.branch) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = r.dirty ? `⎇ ${r.branch} · ${r.dirty} changed` : `⎇ ${r.branch}`;
+    el.title = r.dirty ? `Git branch ${r.branch}. ${r.dirty} file${r.dirty === 1 ? ' has' : 's have'} uncommitted changes.` : `Git branch ${r.branch}. Nothing uncommitted.`;
+    el.classList.toggle('dirty', r.dirty > 0);
+  }
+
+  /** "4 files changed +20 −3" and Undo on a finished turn. */
+  async #turnChanges(line, prompt) {
+    if (!prompt || !this.rewind?.enabled()) return;
+    const id = await this.rewind.idFor(prompt).catch(() => null);
+    if (!id) return;
+    let d = null;
+    try { d = await invoke('checkpoint_patch', { cwd: this.state.cwd, id }); } catch { return; }
+    this.refreshBranch();
+    if (!d?.files?.length || !line?.isConnected) return;
+    const n = d.files.length;
+    line.append(
+      h('button.life-chip', { title: 'See what changed in this task', on: { click: () => this.#showTurnDiff(d) } }, `${n} file${n === 1 ? '' : 's'} changed `, h('span.add', `+${d.add}`), ' ', h('span.del', `−${d.del}`)),
+      h('button.life-chip.undo', { title: 'Put every file back the way it was before this task', on: { click: () => this.rewind.toHere(prompt) } }, 'Undo'));
+  }
+
+  #showTurnDiff(d) {
+    import('./render.js').then(({ diffEl }) => {
+      const list = h('div.turn-files', ...d.files.map((f) => h('div', h('span', f.path), f.binary ? h('small', 'binary') : h('small', h('span.add', `+${f.add}`), ' ', h('span.del', `−${f.del}`)))));
+      modal({ title: 'Changed in this task', subtitle: `${d.files.length} file${d.files.length === 1 ? '' : 's'} · +${d.add} −${d.del}${d.truncated ? ' · long diff, cut off' : ''}`, body: h('div.modal-body.turn-diff', list, diffEl(d.patch)), wide: true });
+    });
   }
 
   setStatus(text, s) {
@@ -1397,6 +1433,7 @@ class App {
           else {
             const line = t.lifecycle(this.runErrCount ? 'warn' : 'ok', this.runErrCount ? 'Finished · some tools failed' : 'Finished', sum);
             // Something got built: offer the one-click highlight reel right on the "Finished" line.
+            if (this.runBuilt) this.#turnChanges(line, this.lastPrompt?.message);
             if (this.runBuilt && line?.append && this.settings.reelOffer !== false) line.append(h('button.life-reel', { title: 'Turn this task into a short video for TikTok, Shorts, Reels or X', on: { click: () => showReel(this) } }, '🎬 Make a reel'));
           }
         }

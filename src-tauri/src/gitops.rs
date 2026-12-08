@@ -184,6 +184,25 @@ pub fn checkpoint_diff(cwd: &Path, id: &str) -> Result<Vec<String>, String> {
     Ok(o.stdout.lines().take(200).map(|s| s.replace('\t', " ")).collect())
 }
 
+/// What changed since a checkpoint, with line counts and the diff (for the "files changed this turn" chip).
+pub fn checkpoint_patch(cwd: &Path, id: &str) -> Result<WorktreeDiff, String> {
+    if !id.chars().all(|c| c.is_ascii_hexdigit()) || id.len() < 7 {
+        return Err("Unknown checkpoint".into());
+    }
+    let _ = shadow(cwd, &["add", "-A", "--", "."]);
+    let files = parse_numstat(&shadow(cwd, &["diff", "--cached", "--numstat", id])?.stdout);
+    let mut patch = shadow(cwd, &["diff", "--cached", "--no-color", id])?.stdout;
+    let truncated = patch.len() > PATCH_MAX;
+    if truncated {
+        let mut cut = PATCH_MAX;
+        while !patch.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        patch.truncate(cut);
+    }
+    Ok(WorktreeDiff { add: files.iter().map(|f| f.add).sum(), del: files.iter().map(|f| f.del).sum(), files, patch, truncated })
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -454,6 +473,9 @@ mod tests {
         fs::write(dir.join("src/new.txt"), "added").unwrap();
         assert!(checkpoint_create(&dir, "second").unwrap().is_some());
         assert!(checkpoint_create(&dir, "same").unwrap().is_none());
+        let d = checkpoint_patch(&dir, &cp.id).unwrap();
+        assert_eq!(d.files.len(), 2);
+        assert!(d.patch.contains("+two") && d.patch.contains("+added"));
         checkpoint_restore(&dir, &cp.id).unwrap();
         assert_eq!(fs::read_to_string(dir.join("src/a.txt")).unwrap(), "one");
         assert!(!dir.join("src/new.txt").exists());
