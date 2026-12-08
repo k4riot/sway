@@ -104,6 +104,7 @@ export async function openSetup(app) {
       body.replaceChildren(h('h2', 'Notifications'),
         para('Sway lets you know when you\'re in another app or a game, and flashes its taskbar button. It stays quiet while you\'re looking at Sway.'),
         h('label.qu-opt', h('input', { type: 'checkbox', checked: n.on !== false, on: { change: (e) => save({ on: e.target.checked }) } }), h('b', 'Notify me')),
+        h('label.qu-opt', h('input', { type: 'checkbox', checked: app.settings.finishSound !== false, on: { change: (e) => app.updateSettings({ finishSound: e.target.checked }).then(() => { if (e.target.checked) app.worklight?.chime(); }) } }), h('b', 'Play a soft chime'), ' when a long task finishes while you\'re in another window'),
         h('div.su-kinds', ...NOTIFY_KINDS.map(([k, label]) => h('label.qu-opt', h('input', { type: 'checkbox', checked: kinds[k] !== false, disabled: n.on === false, on: { change: (e) => save({ kinds: { [k]: e.target.checked } }) } }), label))),
         h('div.qu-row', { style: { marginTop: '10px' } },
           perm === 'granted' ? h('span.pd-muted', 'Windows allows Sway\'s notifications.') : h('button.btn.sm.primary', { on: { click: async () => { await app.notify.request(); render(); } } }, 'Allow notifications'),

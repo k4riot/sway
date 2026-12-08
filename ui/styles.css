@@ -1902,3 +1902,6 @@ button.pm-tier:hover { border-color: var(--accent); color: var(--text); }
 .retry-menu small { color: var(--faint); }
 .a-stopped { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; }
 .pin-btn { margin-left: 4px; }
+.st-now { color: var(--text-2); max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.st-now::before { content: '● '; color: #e07a4f; animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }

@@ -26,6 +26,7 @@ import { showReel } from './reelui.js';
 import { Compare } from './compare.js';
 import { Scheduler } from './schedule.js';
 import { FindBar, Pins, SelectionAsk } from './chatplus.js';
+import { WorkLight, roomWords } from './worklight.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
@@ -121,6 +122,7 @@ class App {
     this.find = new FindBar(this);
     this.pins = new Pins(this);
     this.selAsk = new SelectionAsk(this);
+    this.worklight = new WorkLight(this);
     this.autopilot = new Autopilot(this);
     this.autopilot.mount();
     this.pi.onEvent((rec) => this.#onEvent(rec));
@@ -989,7 +991,9 @@ class App {
       h('span.so-q', warn ? 'This may not be finished. Is it good enough?' : 'Is this done to your standard?'),
       h('span.so-sub', 'Your answer finishes the task or sends it back.'), h('span.so-actions', yes, no));
     card.dataset.q = this.queue?.current?.id || '';
+    card.addEventListener('click', (e) => { if (e.target.closest('button')) this.worklight?.needsYou(false); });
     this.signoffEl = this.transcript.add(card);
+    this.worklight?.needsYou(true);
     this.queue?.event(warn ? 'gaveup' : 'signoff', warn ? 'still not up to standard after every attempt' : '');
     this.notify?.send(warn ? 'error' : 'signoff', warn ? 'Sway · May not be finished' : 'Sway · Ready for your review', task);
     this.transcript.scrollToEnd?.();
@@ -1322,7 +1326,7 @@ class App {
     const s = this.state;
     const title = s.sessionName || this.firstUserText || 'New chat';
     document.getElementById('session-title').textContent = title;
-    const win = this.extTitle || `${title} · ${baseName(s.cwd)} — Sway`;
+    const win = (this.titleMark || '') + (this.extTitle || `${title} · ${baseName(s.cwd)} — Sway`);
     if (win !== this.lastWinTitle) {
       this.lastWinTitle = win;
       document.title = win;
@@ -1355,7 +1359,8 @@ class App {
       const pct = ctx.percent ?? (ctx.tokens != null ? (ctx.tokens / ctx.contextWindow) * 100 : null);
       ctxEl.hidden = false;
       ctxEl.querySelector('.ctx-fill').style.width = `${Math.min(100, pct || 0)}%`;
-      ctxEl.querySelector('.ctx-label').textContent = pct != null ? `${Math.round(pct)}% of ${fmtTokens(ctx.contextWindow)}` : `– / ${fmtTokens(ctx.contextWindow)}`;
+      ctxEl.querySelector('.ctx-label').textContent = pct != null ? `${Math.round(pct)}% of ${fmtTokens(ctx.contextWindow)} · ${roomWords(pct)}` : `– / ${fmtTokens(ctx.contextWindow)}`;
+      ctxEl.title = pct != null && pct >= 80 ? 'The chat is nearly full. Sway will compact older messages automatically, so you can keep going.' : 'How much of the model\'s memory this chat is using';
       ctxEl.classList.toggle('hot', pct >= 70 && pct < 90);
       ctxEl.classList.toggle('full', pct >= 90);
       ctxEl.title = `Context: ${ctx.tokens != null ? ctx.tokens.toLocaleString() : '?'} of ${ctx.contextWindow.toLocaleString()} tokens`;
@@ -1365,6 +1370,7 @@ class App {
   // ================================================================ events from pi
   #onEvent(ev) {
     const t = this.transcript;
+    this.worklight?.onEvent(ev);
     this.live.onEvent(ev);
     this.activity?.onEvent(ev);
     this.#advisorObserve(ev);
@@ -1548,7 +1554,9 @@ class App {
           try { q = JSON.parse(String(req.title).slice(10)); } catch {}
           this.live?.onBrain?.('waiting for your answer');
           this.notify?.send('question', `Sway · ${q.header || 'Question'}`, q.question);
+          this.worklight?.needsYou(true);
           const v = await questionDialog({ title: q.header || 'Sway needs your input', question: q.question, context: q.context, options: q.options || [], multi: !!q.multi, autoPick: this.autopilot?.unattended && this.autopilot.autoPickMs ? { ms: this.autopilot.autoPickMs } : undefined });
+          this.worklight?.set(this.state.isStreaming ? 'working' : 'idle');
           reply(v == null ? { cancelled: true } : { value: v });
           break;
         }

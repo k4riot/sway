@@ -13,6 +13,7 @@ mod platform;
 mod plugins;
 mod graphify;
 mod handoff;
+mod tray;
 mod gitops;
 mod swarm;
 mod workflows;
@@ -643,6 +644,12 @@ async fn graphify_hook(cwd: String, on: bool) -> Result<(), String> {
     graphify::hook(&cwd, on)
 }
 
+/// Tray icon tooltip: what Sway is doing right now.
+#[tauri::command]
+fn set_tray_state(app: AppHandle, text: String) {
+    tray::set_state(&app, &text);
+}
+
 /// Scheduled tasks: open Sway when you sign in to Windows.
 #[tauri::command]
 fn autostart_get() -> bool {
@@ -1264,6 +1271,10 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(state)
         .setup(|app| {
+            // Tray icon: shows what Sway is doing (working / done / needs you) and brings the window back.
+            if let Err(e) = tray::build(app.handle()) {
+                eprintln!("tray: {e}");
+            }
             // Ollama runs the local brain and the unlimited local model: start it with Sway.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -1384,6 +1395,7 @@ fn main() {
             swarm_diff,
             project_files,
             autostart_get,
+            set_tray_state,
             autostart_set,
             voice_type,
         ])
