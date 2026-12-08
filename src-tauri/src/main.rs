@@ -756,6 +756,24 @@ fn preview_detect(cwd: String) -> Option<(String, String)> {
     preview::detect(Path::new(&cwd))
 }
 
+/// Which of these command-line tools are installed (for one-click deploys and similar).
+#[tauri::command]
+async fn which_tools(names: Vec<String>) -> std::collections::HashMap<String, bool> {
+    tauri::async_runtime::spawn_blocking(move || {
+        names
+            .into_iter()
+            .take(30)
+            .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .map(|n| {
+                let found = platform::which(&n, &|_| false).is_some();
+                (n, found)
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
 /// Organisation policy (policy.json), if an admin set one.
 #[tauri::command]
 fn policy_get() -> Option<serde_json::Value> {
@@ -1535,6 +1553,7 @@ fn main() {
             autostart_get,
             set_tray_state,
             policy_get,
+            which_tools,
             preview_start,
             review_diff,
             review_status,

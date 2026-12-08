@@ -17,7 +17,7 @@ export function niceTitle(t) {
   if (!s) return '';
   const ho = handoffTitle(s);
   if (ho) return ho;
-  s = s.replace(/^\[Sway(?: Autopilot)?\]\s*/, '');
+  s = s.replace(/^\[Sway mode: [^\]]+\] [\s\S]*?\n\n/, '').replace(/^\[Sway(?: Autopilot)?\]\s*/, '');
   const ap = /"{3}\n?([\s\S]*?)\n?"{3}/.exec(s)?.[1];
   if (ap) s = ap;
   s = s.replace(/<file path="[^"]*">[\s\S]*?<\/file>/g, '').replace(/\[Attached [^\]]*\]/g, '').replace(/\s+/g, ' ').trim();

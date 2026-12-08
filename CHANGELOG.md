@@ -22,6 +22,10 @@ All notable changes to Sway. The newest changes are at the top.
   file; click any line to comment and send the comments to the agent; commit; or **Open pull request** (new branch,
   commit, push and PR with the GitHub CLI, description filled in). `/issue 42` hands a GitHub issue to the agent and
   the pull request then closes it.
+- **Work modes.** One click (the Mode chip by the chat box, or `/mode`): **App builder** for people who don't code
+  (plain words, always shows the result), **Learning** (explains each step, ends with an exercise), **Bug hunter**
+  (failing test first, then the fix and the proof), **Data** (real numbers from your files, charts, cleaned copies)
+  and **Docs**. `/readaloud` reads replies aloud; `/deploy` puts the project online and returns the public link.
 - **Trust and money.** Secrets guard (.env, keys), monthly audit log, organisation `policy.json`, a monthly budget
   for pay-per-token models (switches to free at 100%), a per-task cost estimate, a leaderboard of the models that do
   best on your work, and a weekly recap.

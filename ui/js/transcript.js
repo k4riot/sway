@@ -125,6 +125,14 @@ export class Transcript {
       const line = h('button.ap-line', { type: 'button', title: 'Show the instructions Autopilot sent', on: { click: () => { full.hidden = !full.hidden; } } }, h('span.ap-dot'), label);
       return this.add(h('div.msg.msg-user.msg-ap', task ? h('div.bubble', task) : null, line, full));
     }
+    // Work modes put their instructions in front of your message: show your words, with a small tag.
+    const mode = /^\[Sway mode: ([^\]]+)\] [\s\S]*?\n\n/.exec(text || '');
+    if (mode) {
+      const rest = text.slice(mode[0].length);
+      const el = this.addUser({ ...m, content: typeof m.content === 'string' ? rest : (m.content || []).map((c) => (c.type === 'text' ? { ...c, text: rest } : c)) });
+      el?.prepend?.(h('div.mode-tag', mode[1]));
+      return el;
+    }
     const { clean, files } = splitAttachments(text);
     const wrap = h('div.msg.msg-user');
     if (files.length) {

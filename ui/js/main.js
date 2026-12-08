@@ -33,6 +33,7 @@ import { estimate, fmtRange, budgetState, monthOf } from './money.js';
 import { policyAllows } from './policy.js';
 import { Preview } from './preview.js';
 import { Review } from './review.js';
+import { Modes } from './modes.js';
 captureErrors();
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
@@ -136,6 +137,8 @@ class App {
     this.worklight = new WorkLight(this);
     this.preview = new Preview(this);
     this.review = new Review(this);
+    this.modes = new Modes(this);
+    this.modes.render();
     this.autopilot = new Autopilot(this);
     this.autopilot.mount();
     this.pi.onEvent((rec) => this.#onEvent(rec));
@@ -1525,6 +1528,7 @@ class App {
           // A model that just worked is healthy again: lift any bench on it.
           if (!ev.aborted && this.state.model) this.router.clearCooldown(keyOf(this.state.model));
           const apAnswer = (this.lastAssistant?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+          if (!ev.aborted) this.modes?.speak(apAnswer);
           if (!ev.aborted && this.autopilot?.settled(apAnswer)) { /* Autopilot interview: no review, no sign-off */ }
           else if (!ev.aborted) this.#advisorCheckpoint().then((busy) => { if (!busy) this.#brainCheck(); });
         }
@@ -1737,6 +1741,7 @@ class App {
     }
     if (!this.state.isStreaming) this.checkBudget();
     if (this.autopilot) message = this.autopilot.wrap(message);
+    if (this.modes && !this.autopilot?.on) message = this.modes.wrap(message);
     if (!this.state.isStreaming && !String(message).startsWith('/')) {
       if (this.advisor.phase) await this.#advisorAbandon('you sent a new message');
       this.advisor.run = { edits: 0, errs: new Map(), repeat: null, reviewed: false };
@@ -2120,6 +2125,7 @@ function firstUserText(messages) {
   for (const m of messages || []) {
     if (m.role !== 'user') continue;
     const t = typeof m.content === 'string' ? m.content : (m.content || []).find((b) => b.type === 'text')?.text;
+    if (t && /^\[Sway mode: [^\]]+\] /.test(t)) { const rest = t.replace(/^\[Sway mode: [^\]]+\] [\s\S]*?\n\n/, ''); return firstUserText([{ role: 'user', content: rest }]); }
     if (t) { const s = (handoffTitle(t) || /^\[Sway Autopilot\] [\s\S]*?"{3}\n([\s\S]*?)\n"{3}/.exec(t)?.[1] || t).replace(/\s+/g, ' ').trim(); return s.length > 70 ? s.slice(0, 67) + '…' : s; }
   }
   return null;
