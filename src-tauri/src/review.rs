@@ -93,11 +93,34 @@ pub fn commit_all(cwd: &Path, message: &str) -> Result<String, String> {
     if !add.ok {
         return Err(format!("git add failed: {}", add.stderr));
     }
-    let c = git(&["commit", "-q", "-m", message], Some(cwd), &[])?;
+    let mut c = git(&["commit", "-q", "-m", message], Some(cwd), &[])?;
+    // No name/email set up for git (common on a fresh PC): commit as your GitHub account if the GitHub CLI is
+    // signed in (its private no-reply address), otherwise as "Sway".
+    if !c.ok && is_identity_error(&c.stderr) {
+        let (name, email) = fallback_identity(cwd);
+        let n = format!("user.name={name}");
+        let e = format!("user.email={email}");
+        c = git(&["-c", &n, "-c", &e, "commit", "-q", "-m", message], Some(cwd), &[])?;
+    }
     if !c.ok {
         return Err(if c.stdout.contains("nothing to commit") || c.stderr.contains("nothing to commit") { "Nothing to commit".into() } else { format!("git commit failed: {}", c.stderr.lines().last().unwrap_or("")) });
     }
     Ok(git(&["rev-parse", "--short", "HEAD"], Some(cwd), &[])?.stdout)
+}
+
+pub fn is_identity_error(stderr: &str) -> bool {
+    let s = stderr.to_lowercase();
+    s.contains("tell me who you are") || s.contains("unable to auto-detect email") || s.contains("empty ident name") || s.contains("user.email")
+}
+
+fn fallback_identity(cwd: &Path) -> (String, String) {
+    if let Ok((true, out, _)) = gh(&["api", "user", "--jq", "[.login, (.id|tostring)] | join(\" \")"], cwd) {
+        let mut it = out.split_whitespace();
+        if let (Some(login), Some(id)) = (it.next(), it.next()) {
+            return (login.to_string(), format!("{id}+{login}@users.noreply.github.com"));
+        }
+    }
+    ("Sway".into(), "sway@localhost".into())
 }
 
 /// Commits what's there (on a new branch when you're on the default branch), pushes and opens a pull request.
@@ -179,6 +202,14 @@ pub fn issue(cwd: &Path, reference: &str) -> Result<serde_json::Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spots_missing_git_identity() {
+        assert!(is_identity_error("*** Please tell me who you are."));
+        assert!(is_identity_error("fatal: unable to auto-detect email address (got 'x@y.(none)')"));
+        assert!(is_identity_error("fatal: empty ident name (for <runner@host>) not allowed"));
+        assert!(!is_identity_error("nothing to commit, working tree clean"));
+    }
 
     #[test]
     fn branch_names() {
