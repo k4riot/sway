@@ -95,10 +95,11 @@ export class Transcript {
   addUser(m) {
     const { text, images } = splitContent(m.content);
     // Sway's own follow-ups (retries, hand-offs, advisor): a compact line you can expand.
-    const sw = /^\[Sway\] /.exec(text || '');
+    const sw = /^\[Sway\] /.exec(text || '') || /^(?=You are taking over a coding task from )/.exec(text || '');
     if (sw) {
       const body = text.slice(sw[0].length);
       const label = /^A check of your work|^A reviewer checked/.test(body) ? 'Sway · sent back to finish it properly'
+        : /^You are taking over a coding task from (.+?), which/.test(body) ? `Sway · taking over from ${/^You are taking over a coding task from (.+?), which/.exec(body)[1]}`
         : /^You are taking over/.test(body) ? 'Sway · a stronger model takes over'
         : /^Another model declined/.test(body) ? 'Sway · another model takes over (the last one declined)'
         : /previous model (hit|failed)|^Continue with my previous request/.test(body) ? 'Sway · another model takes over (provider error)'
@@ -151,6 +152,7 @@ export class Transcript {
         wrap.append(more);
       }
     }
+    if (clean && this.app?.pins) wrap.append(h('button.rw-btn.pin-btn', { title: 'Pin to the top of this chat', on: { click: () => this.app.pins.toggle(clean, 'user') } }, '📌 Pin'));
     if (text && !text.startsWith('/') && this.app?.rewind) {
       wrap.append(h('button.rw-btn', { title: 'Rewind your files to before this message', on: { click: () => this.app.rewind.toHere(text) } },
         h('span', { html: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>' }), 'Rewind'));
@@ -162,10 +164,21 @@ export class Transcript {
     const body = h('div.a-body');
     const foot = h('div.a-foot');
     const el = h('div.msg.msg-assistant',
-      h('div.a-head', h('span.avatar', 'π'), h('span.a-model', m?.model || this.app.state.model?.name || 'pi')),
+      h('div.a-head', h('span.avatar', 'π'), h('span.a-model', { title: m?.provider ? `${m.provider}/${m.model}` : '' }, this.#modelName(m))),
       body, foot);
     this.add(el);
     return { el, body, foot, blocks: [], msg: m };
+  }
+
+  /** The display name of the model that wrote a message (routing can switch models mid-chat). */
+  #modelName(m) {
+    const id = m?.model;
+    if (!id) return this.app?.state.model?.name || 'pi';
+    const cur = this.app?.state.model;
+    if (cur?.id === id && cur.name) return cur.name;
+    const all = this.app?.modelsCache?.all || [];
+    const hit = all.find((x) => x.id === id && (!m.provider || x.provider === m.provider)) || all.find((x) => x.id === id);
+    return hit?.name || id;
   }
 
   // ---------------------------------------------------------- streaming
@@ -276,7 +289,7 @@ export class Transcript {
         h('div.alert-body', h('b', 'Request failed. '), m.errorMessage),
         h('div.alert-actions', h('button.btn.sm', { on: { click: () => this.app.retryLast() } }, 'Retry'))));
     } else if (m?.stopReason === 'aborted') {
-      b.body.append(h('div', { style: { color: 'var(--muted)', fontSize: '12.5px' } }, 'Stopped.'));
+      b.body.append(h('div.a-stopped', h('span', 'Stopped.'), this.app?.sendPrompt ? h('button.btn.sm', { title: 'Pick up exactly where it stopped', on: { click: () => this.app.sendPrompt('Continue from exactly where you stopped.', []) } }, 'Continue') : null));
     } else if (m?.stopReason === 'length') {
       b.body.append(h('div.alert.warn', h('span', { html: ICONS.warning }), h('div.alert-body', 'Response hit the output token limit.')));
     }
@@ -287,6 +300,12 @@ export class Transcript {
       const btn = h('button.icon-btn', { title: 'Copy response', html: ICONS.copy });
       btn.addEventListener('click', async () => { await copyText(text); btn.innerHTML = ICONS.check; setTimeout(() => (btn.innerHTML = ICONS.copy), 1200); });
       b.foot.append(btn);
+      b.foot.append(h('button.icon-btn', { title: 'Pin to the top of this chat', on: { click: () => this.app?.pins?.toggle(text, 'assistant') } }, h('span.pin-glyph', '📌')));
+    }
+    if (this.app?.chooseModel && m?.role === 'assistant') {
+      const rb = h('button.icon-btn.retry-with', { title: 'Retry with another model', html: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>' });
+      rb.addEventListener('click', () => import('./chatplus.js').then((mod) => mod.retryWithMenu(this.app, rb)));
+      b.foot.append(rb);
     }
     const u = m?.usage;
     if (u && (u.input || u.output)) {

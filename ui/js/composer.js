@@ -97,8 +97,36 @@ export class Composer {
     this.#autosize();
     this.refresh();
     const v = this.input.value;
-    if (v.startsWith('/') && !v.includes('\n')) this.#updatePalette(v.slice(1));
-    else this.closePalette();
+    if (v.startsWith('/') && !v.includes('\n')) { this.#updatePalette(v.slice(1)); return; }
+    // @file mentions: the word before the caret starts with @
+    const at = /(^|\s)@([^\s@]*)$/.exec(v.slice(0, this.input.selectionStart));
+    if (at) { this.#filePalette(at[2]); return; }
+    this.closePalette();
+  }
+
+  async #filePalette(q) {
+    const cwd = this.app.state.cwd;
+    if (!cwd) return;
+    if (!this.fileCache || this.fileCache.cwd !== cwd || Date.now() - this.fileCache.at > 60e3) {
+      this.fileCache = { cwd, at: Date.now(), files: [] };
+      try { this.fileCache.files = await invoke('project_files', { cwd }); } catch { this.fileCache.files = []; }
+    }
+    const { rankFiles } = await import('./chatplus.js');
+    this.palItems = rankFiles(this.fileCache.files, q).map((f) => ({ file: f }));
+    this.palSel = 0;
+    const p = this.palette;
+    p.replaceChildren();
+    if (!this.palItems.length) { p.append(h('div.pal-empty', this.fileCache.files.length ? 'No matching files' : 'No files found in this folder')); p.hidden = false; return; }
+    p.append(h('div.pal-sec', 'Files · Enter to attach'));
+    this.palItems.forEach((it, i) => {
+      const slash = it.file.lastIndexOf('/');
+      p.append(h('div.pal-item' + (i === this.palSel ? '.sel' : ''), {
+        role: 'option',
+        on: { mousedown: (e) => { e.preventDefault(); this.palSel = i; this.#acceptPalette(true); }, mousemove: () => { if (this.palSel !== i) { this.palSel = i; this.#markPalette(); } } },
+      }, h('span.pal-name', { html: highlightMatch(it.file.slice(slash + 1), q) }), h('span.pal-desc', slash > 0 ? it.file.slice(0, slash) : '')));
+    });
+    p.hidden = false;
+    this.#markPalette();
   }
 
   // ------------------------------------------------------------ palette
@@ -170,6 +198,18 @@ export class Composer {
   #acceptPalette(run) {
     const c = this.palItems[this.palSel];
     if (!c) return;
+    if (c.file) {
+      // Swap "@que" for "@path/to/file" and attach the file's contents.
+      const pos = this.input.selectionStart;
+      const before = this.input.value.slice(0, pos).replace(/@[^\s@]*$/, `@${c.file} `);
+      this.setText(before + this.input.value.slice(pos));
+      this.input.setSelectionRange(before.length, before.length);
+      this.closePalette();
+      const sep = /\\/.test(this.app.state.cwd) ? '\\' : '/';
+      this.addPaths([`${this.app.state.cwd.replace(/[\\/]+$/, '')}${sep}${c.file.replace(/\//g, sep)}`]);
+      void run;
+      return;
+    }
     const v = this.input.value;
     const hasArgs = /^\/\S+\s/.test(v);
     if (!run || (c.args && !hasArgs && /^\[?/.test(c.args) && c.args.startsWith('<'))) {
@@ -337,6 +377,8 @@ export class Composer {
       const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
       this.addImageData(f.name && f.name !== 'image.png' ? f.name : `pasted-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.${ext}`, f.type, b64, f.size);
     }
+    // Nothing typed yet: offer the usual things people want with a screenshot.
+    if (!this.input.value.trim()) import('./chatplus.js').then((m) => m.pasteSuggestions(this.app));
   }
 
   async #setupDrop() {

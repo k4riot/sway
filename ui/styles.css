@@ -1874,3 +1874,31 @@ button.pm-tier:hover { border-color: var(--accent); color: var(--text); }
 .sch-tip { color: var(--faint); font-size: 12px; line-height: 1.5; }
 .sch-autostart { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
 .sch-every-wrap:has(select[hidden]) { display: none; }
+
+/* Chat upgrades: find, pins, selection actions, paste prompts, retry menu ------------- */
+.find-bar { position: absolute; top: 60px; right: 18px; z-index: 30; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 10px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow); }
+.find-input { width: 220px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; }
+.find-count { font-size: 12px; color: var(--muted); min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+::highlight(sway-find) { background: rgba(255, 200, 60, .35); color: inherit; }
+::highlight(sway-find-now) { background: #ffb020; color: #111; }
+#pin-strip { display: flex; align-items: center; gap: 6px; padding: 6px 14px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+#pin-strip .pin-ico { font-size: 13px; }
+#pin-strip .pin { flex: 0 0 auto; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text-2); font-size: 12px; cursor: pointer; }
+#pin-strip .pin:hover { border-color: rgba(224, 122, 79, .6); color: var(--text); }
+.pin-glyph { font-size: 12px; filter: grayscale(1); opacity: .75; }
+.msg.flash { animation: msg-flash 1.4s ease-out; }
+@keyframes msg-flash { 0%, 30% { background: rgba(224, 122, 79, .14); } 100% { background: transparent; } }
+.sel-ask { position: fixed; z-index: 60; display: flex; gap: 2px; padding: 3px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--panel); box-shadow: var(--shadow); animation: fade .1s; }
+.sel-ask button { padding: 4px 10px; border-radius: 6px; font-size: 12.5px; color: var(--text); }
+.sel-ask button:hover { background: var(--hover, rgba(127, 127, 127, .14)); }
+#paste-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px 0; font-size: 12.5px; color: var(--muted); }
+#paste-suggest button { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text); font-size: 12.5px; }
+#paste-suggest button:hover { border-color: rgba(224, 122, 79, .6); }
+#paste-suggest .ps-x { border: 0; color: var(--faint); margin-left: auto; }
+.retry-menu { position: fixed; z-index: 60; width: 270px; max-height: 360px; overflow: auto; padding: 4px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--panel); box-shadow: var(--shadow); display: grid; }
+.retry-menu .retry-h { padding: 6px 10px 4px; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.retry-menu button { text-align: left; padding: 6px 10px; border-radius: 6px; font-size: 13px; color: var(--text); }
+.retry-menu button:hover { background: var(--hover, rgba(127, 127, 127, .14)); }
+.retry-menu small { color: var(--faint); }
+.a-stopped { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; }
+.pin-btn { margin-left: 4px; }

@@ -305,6 +305,39 @@ pub fn worktree_merge(cwd: &Path, id: &str, base: &str) -> Result<MergeResult, S
     Ok(res)
 }
 
+const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", "build", ".next", ".venv", "venv", "__pycache__", ".idea", ".vs", "out", ".cache", "vendor", "Library", "obj", "bin"];
+
+/// Files in a project for @-mentions: what git tracks plus new files it doesn't ignore; without git, a shallow walk
+/// that skips build and dependency folders. Relative paths with '/', at most `max`.
+pub fn project_files(cwd: &Path, max: usize) -> Vec<String> {
+    if let Ok(o) = git(&["ls-files", "-co", "--exclude-standard"], Some(cwd), &[]) {
+        if o.ok && !o.stdout.is_empty() {
+            return o.stdout.lines().filter(|l| !l.is_empty()).take(max).map(|l| l.replace('\\', "/")).collect();
+        }
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![(cwd.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if p.is_dir() {
+                if depth < 6 && !SKIP_DIRS.contains(&name.as_str()) && !name.starts_with('.') {
+                    stack.push((p, depth + 1));
+                }
+            } else if let Ok(rel) = p.strip_prefix(cwd) {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+                if out.len() >= max {
+                    return out;
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct FileStat {
@@ -383,6 +416,20 @@ mod tests {
 
     fn have_git() -> bool {
         git(&["--version"], None, &[]).map(|o| o.ok).unwrap_or(false)
+    }
+
+    #[test]
+    fn project_files_skip_build_folders() {
+        let dir = std::env::temp_dir().join(format!("sway-pf-{}", now_ms()));
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::create_dir_all(dir.join("node_modules/x")).unwrap();
+        fs::write(dir.join("src/a.ts"), "a").unwrap();
+        fs::write(dir.join("node_modules/x/i.js"), "x").unwrap();
+        fs::write(dir.join("README.md"), "r").unwrap();
+        let f = project_files(&dir, 100);
+        assert!(f.contains(&"src/a.ts".to_string()) && f.contains(&"README.md".to_string()));
+        assert!(!f.iter().any(|p| p.contains("node_modules")));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

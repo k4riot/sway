@@ -449,6 +449,7 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'pty_resize': return null;
         case 'pty_kill': setTimeout(() => emit('pty-exit', { id: args.id, code: 0 }), 50); return null;
         case 'save_reel': return `C:\\Users\\dev\\Videos\\Sway\\${args.name}.${args.ext}`;
+        case 'project_files': return ['src/main.rs', 'src/residency.rs', 'src/renderer/resize.rs', 'src/renderer/fence.rs', 'tests/residency.rs', 'Cargo.toml', 'README.md', 'docs/profiles.md'];
         case 'autostart_get': return !!window.__autostart;
         case 'autostart_set': window.__autostart = args.on; return null;
         case 'agent_transcript': return args.tool === 'claude' ? 'User: add a dark mode toggle to the settings page\n\nAgent: On it.\n[used Edit: {"file_path":"styles.css"}]' : '';

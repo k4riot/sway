@@ -25,6 +25,7 @@ import { handoffTitle } from './handoff.js';
 import { showReel } from './reelui.js';
 import { Compare } from './compare.js';
 import { Scheduler } from './schedule.js';
+import { FindBar, Pins, SelectionAsk } from './chatplus.js';
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
@@ -117,6 +118,9 @@ class App {
     this.notify = new Notifier(this);
     this.queue = new TaskQueue(this);
     this.scheduler = new Scheduler(this);
+    this.find = new FindBar(this);
+    this.pins = new Pins(this);
+    this.selAsk = new SelectionAsk(this);
     this.autopilot = new Autopilot(this);
     this.autopilot.mount();
     this.pi.onEvent((rec) => this.#onEvent(rec));
@@ -356,6 +360,7 @@ class App {
       this.progress.replay(messages || []);
       this.firstUserText = firstUserText(messages);
       this.updateTitle();
+      this.pins?.render();
     } catch (e) { toast(`Couldn't load the session: ${e.message}`, 'error'); }
     this.loadCommands();
     this.refreshStats();

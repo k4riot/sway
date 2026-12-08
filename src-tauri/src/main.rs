@@ -342,6 +342,12 @@ async fn swarm_merge(cwd: String, id: String, base: String) -> Result<gitops::Me
     blocking(move || gitops::worktree_merge(Path::new(&cwd), &id, &base)).await
 }
 
+/// @-mentions: the project's files (relative paths).
+#[tauri::command]
+async fn project_files(cwd: String) -> Result<Vec<String>, String> {
+    blocking(move || Ok(gitops::project_files(Path::new(&cwd), 20_000))).await
+}
+
 /// Compare models: what one contender changed in its own working copy.
 #[tauri::command]
 async fn swarm_diff(cwd: String, id: String, base: String) -> Result<gitops::WorktreeDiff, String> {
@@ -1376,6 +1382,7 @@ fn main() {
             agent_transcript,
             save_reel,
             swarm_diff,
+            project_files,
             autostart_get,
             autostart_set,
             voice_type,
