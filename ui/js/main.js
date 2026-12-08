@@ -29,6 +29,8 @@ import { FindBar, Pins, SelectionAsk } from './chatplus.js';
 import { WorkLight, roomWords } from './worklight.js';
 import { showPalette, showShortcuts, applyProjectPrefs } from './prefs.js';
 import { captureErrors } from './report.js';
+import { estimate, fmtRange, budgetState, monthOf } from './money.js';
+import { policyAllows } from './policy.js';
 captureErrors();
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
@@ -81,6 +83,10 @@ class App {
     this.private.init();
     // Benched models are remembered across restarts, separately per mode.
     this.router = new Router(this.isPrivate ? 'pi-app.cooldowns.private' : 'pi-app.cooldowns');
+    // An organisation's policy.json (allowed providers, blocked models, required sign-off…).
+    this.policy = await invoke('policy_get').catch(() => null);
+    if (this.policy?.requireSignoff) this.settings.signoff = true;
+    if (this.policy?.disablePlugins) document.getElementById('btn-plugins')?.setAttribute('hidden', '');
     let switched = null;
     try { switched = JSON.parse(sessionStorage.getItem(SWITCH_KEY) || 'null'); sessionStorage.removeItem(SWITCH_KEY); } catch { /* ignore */ }
     this.transcript = new Transcript(document.getElementById('transcript'), this);
@@ -142,6 +148,7 @@ class App {
     if (this.isPrivate) await this.#enforcePrivateModel();
     this.scheduler.start();
     import('./whatsnew.js').then((w) => w.maybeShowWhatsNew(this)).catch(() => {});
+    setTimeout(() => this.insights?.maybeWeekly?.(), 8000);
     // First launch after install: one sign-in, then a ready-made first task (Quick start).
     if (!this.settings.setupDone && !this.isPrivate) { this.quickstart.show(); return; }
     if (switched?.welcome) toast('Private mode is ready. Chats, Pi Brain memory and settings here are kept apart from normal mode.', 'success', { timeout: 7000 });
@@ -394,6 +401,7 @@ class App {
     this.state.model = model;
     this.queue?.noteModel?.(model);
     this.renderModelChip();
+    this.renderCostHint();
   }
 
   /** How long until the first model Sway may use is out of its quota bench: 0 when one is usable now. */
@@ -457,6 +465,7 @@ class App {
 
   /** In private mode only the models you picked may be used (plus the local brain, which runs on your PC). */
   allowedModel(m) {
+    if (m && this.policy && !policyAllows(this.policy, typeof m === 'string' ? m : keyOf(m))) return false;
     if (!m || !this.isPrivate) return true;
     const keys = this.settings.privateModels || [];
     if (!keys.length) return true;
@@ -496,8 +505,42 @@ class App {
         return this.uncensoredFirst ? this.privateTiers(mine) : mine;
       }
     }
+    if (this.policy) list = list.filter((m) => policyAllows(this.policy, keyOf(m)));
     if (this.settings.showAllModels) return list;
     return list.filter(isListed);
+  }
+
+  /** Monthly budget for pay-per-token models: warn at 80%, switch to a free or subscription model at 100%. */
+  checkBudget() {
+    const b = budgetState(this.insights?.months, Number(this.settings.budget?.monthly) || 0);
+    if (!b) return false;
+    const mo = monthOf();
+    const m = this.state.model;
+    const paid = m && !isListed(m) && (m.cost?.input || m.cost?.output);
+    if (b.pct >= 100) {
+      if (paid) {
+        const alt = this.pickerModels().find((x) => isListed(x) && !this.router.coolingDown(keyOf(x)));
+        if (alt && this.budgetSwitched !== `${mo}:${keyOf(m)}`) {
+          this.budgetSwitched = `${mo}:${keyOf(m)}`;
+          this.chooseModel(alt);
+          this.transcript.notice('warn', `<b>Monthly budget reached</b> ($${b.spent.toFixed(2)} of $${b.limit}). Switched to ${esc(alt.name || alt.id)}, which doesn't cost per token. Change the budget in Settings.`);
+        }
+        return true;
+      }
+    } else if (b.pct >= 80 && this.budgetWarned !== mo) {
+      this.budgetWarned = mo;
+      toast(`You've used ${Math.round(b.pct)}% of this month's $${b.limit} budget for pay-per-token models.`, 'warning', { timeout: 8000 });
+    }
+    return false;
+  }
+
+  /** "est. $0.02–0.30 per task" next to the send button, for pay-per-token models. */
+  renderCostHint() {
+    const el = document.getElementById('cost-hint');
+    if (!el) return;
+    const r = estimate(this.state.model, this.ctxTokens || 0);
+    el.hidden = !r;
+    if (r) { el.textContent = `≈ ${fmtRange(r)} a task`; el.title = `Rough cost of one task on ${this.state.model?.name || 'this model'} with this chat's size: one call at the low end, a typical multi-step task at the high end. Free and subscription models cost nothing per task.`; }
   }
 
   /** Explicit single-model choice: leaves auto-route mode. */
@@ -1407,6 +1450,7 @@ class App {
     document.getElementById('st-cost').textContent = st?.cost ? fmtCost(st.cost) : '';
     const ctx = st?.contextUsage;
     this.ctxTokens = ctx?.tokens || 0;
+    this.renderCostHint();
     const ctxEl = document.getElementById('st-ctx');
     if (ctx && ctx.contextWindow) {
       const pct = ctx.percent ?? (ctx.tokens != null ? (ctx.tokens / ctx.contextWindow) * 100 : null);
@@ -1428,6 +1472,10 @@ class App {
     this.activity?.onEvent(ev);
     this.#advisorObserve(ev);
     this.#loopGuard(ev);
+    if (ev.type === 'tool_execution_start' && this.settings.audit !== false) {
+      const a = ev.args || {};
+      invoke('audit_append', { month: monthOf(), line: JSON.stringify({ t: new Date().toISOString(), tool: ev.toolName, what: String(a.command || a.path || a.file_path || a.pattern || a.url || '').slice(0, 400), cwd: this.state.cwd, model: this.state.model ? keyOf(this.state.model) : '', private: this.isPrivate || undefined }) }).catch(() => {});
+    }
     if (ev.type === 'tool_execution_start') (this.runTools ||= []).push({ name: ev.toolName, cmd: ev.args?.command ? String(ev.args.command).slice(0, 120) : ev.args?.path ? String(ev.args.path).slice(0, 120) : '' });
     switch (ev.type) {
       case 'agent_start':
@@ -1683,6 +1731,7 @@ class App {
       toast('pi is not running.', 'error', { actions: [{ label: 'Restart', run: () => this.restart({ cwd: this.state.cwd, session: this.state.sessionFile }) }] });
       throw new Error('not running');
     }
+    if (!this.state.isStreaming) this.checkBudget();
     if (this.autopilot) message = this.autopilot.wrap(message);
     if (!this.state.isStreaming && !String(message).startsWith('/')) {
       if (this.advisor.phase) await this.#advisorAbandon('you sent a new message');

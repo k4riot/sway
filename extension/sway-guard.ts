@@ -1,5 +1,6 @@
-// Sway guard: asks before risky commands (rm -rf, git push --force, git reset --hard, dropping a database…) and
-// before edits outside the project folder. You answer Allow once / Always allow in this project / Block. Answers
+// Sway guard: asks before risky commands (rm -rf, git push --force, git reset --hard, dropping a database…),
+// before reading secrets (.env files, private keys) and before edits outside the project folder. An admin's
+// policy.json can block commands outright. You answer Allow once / Always allow in this project / Block. Answers
 // you make "always" are remembered per project in sway-guard.json in pi's agent folder.
 //
 // No answer within 2 minutes (for example during an unattended Night shift) counts as Block, and the agent is told
@@ -29,10 +30,36 @@ const RULES: [RegExp, string][] = [
 	[/\breg\s+delete\b|\bRemove-ItemProperty\b[^|;&]*HK(LM|CU)/i, "changes the Windows registry"],
 ];
 
+// Secrets: reading or committing these needs a yes, so keys don't end up in a chat log or a public repo.
+const SECRET_FILE = /(^|[\\/])(\.env(\.[\w.-]+)?|[^\\/]*\.(pem|key|p12|pfx|keystore|jks)|id_(rsa|ed25519|ecdsa|dsa)|credentials(\.json)?|\.npmrc|\.pypirc|\.netrc|secrets?\.(json|ya?ml|toml))$/i;
+const SECRET_CMD = /\b(cat|type|more|less|head|tail|Get-Content|gc|bat|xxd|base64)\b[^|;&]*(\.env\b|\.pem\b|id_rsa|id_ed25519|credentials\.json|\.npmrc|secrets?\.(json|ya?ml))|\bgit\s+add\b[^|;&]*(\.env\b|\.pem\b|id_rsa|credentials\.json)|\b(printenv|env)\s*$|\bset\s*$/i;
+
+/** Why touching this file needs a yes ("" when it doesn't): .env files, private keys, credential files. */
+export function secretFile(file: string): string {
+	const f = String(file || "");
+	if (/\.env\.(example|sample|template|dist)$/i.test(f)) return "";
+	return SECRET_FILE.test(f) ? `reads a secrets file (${f.split(/[\\/]/).pop()})` : "";
+}
+
+/** Organisation policy (policy.json), if an admin set one: extra commands that are never allowed. */
+function policyBlocks(command: string): string {
+	for (const p of [process.env.PROGRAMDATA ? path.join(process.env.PROGRAMDATA, "Sway", "policy.json") : "/etc/sway/policy.json", path.join(process.env.APPDATA || path.join(os.homedir(), ".config"), "pi-app", "policy.json")]) {
+		try {
+			const pol = JSON.parse(fs.readFileSync(p, "utf8"));
+			for (const pat of Array.isArray(pol.blockCommands) ? pol.blockCommands : []) {
+				if (String(command).toLowerCase().includes(String(pat).toLowerCase())) return `is blocked by your organisation's policy ("${pat}")`;
+			}
+			return "";
+		} catch {}
+	}
+	return "";
+}
+
 /** Why a shell command is risky, or "" when it isn't. */
 export function riskOf(command: string): string {
 	const c = String(command || "");
 	for (const [re, why] of RULES) if (re.test(c)) return why;
+	if (SECRET_CMD.test(c)) return "could show or commit secrets (keys, passwords, tokens)";
 	return "";
 }
 
@@ -74,8 +101,13 @@ export default function swayGuard(pi: any) {
 		let key = "";
 		const tool = String(event?.toolName || "");
 		if (tool === "bash" || tool === "powershell") {
+			const banned = policyBlocks(input.command);
+			if (banned) return { block: true, reason: `This command ${banned}. Don't run it; find another way or tell the user.` };
 			why = riskOf(input.command);
 			key = `cmd:${why}`;
+		} else if (tool === "read" || tool === "grep") {
+			why = secretFile(input.path || input.file_path || "");
+			key = `secret:${input.path || input.file_path || ""}`;
 		} else if (tool === "edit" || tool === "write") {
 			const file = input.path || input.file_path || "";
 			if (outside(file, cwd)) {

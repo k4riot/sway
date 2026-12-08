@@ -75,6 +75,8 @@ export const BUILTINS = [
   { name: 'progress', desc: 'Show progress & files used', keywords: 'plan steps files', run: (app) => app.progress.toggle(true) },
   { name: 'theme', args: '[dark|light|system|contrast]', desc: 'Switch theme', run: (app, a) => app.updateSettings({ theme: ['dark', 'light', 'system', 'contrast'].includes(a) ? a : (app.settings.theme === 'dark' ? 'light' : 'dark') }) },
   { name: 'project', desc: 'Project settings: a default model and instructions (AGENTS.md) for this folder', keywords: 'agents.md rules instructions folder default model', run: (app) => import('./prefs.js').then((p) => p.showProjectSettings(app)) },
+  { name: 'leaderboard', desc: 'Which models do best on your own work, ranked', keywords: 'stats best model ranking scores', run: (app) => app.insights.showStats() },
+  { name: 'audit', desc: 'Open the audit log: every file touched and command run, per month', keywords: 'log history security compliance', run: async () => { const d = await invoke('audit_folder'); invoke('open_path', { path: d }).catch(() => {}); } },
   { name: 'report', desc: 'Report a problem: copies a scrubbed report (no keys or personal info) and opens GitHub', keywords: 'bug issue feedback crash broken help', run: (app) => import('./report.js').then((r) => r.showReport(app)) },
   { name: 'shortcuts', desc: 'Keyboard shortcuts (Ctrl+/)', keywords: 'keys hotkeys keyboard', run: () => import('./prefs.js').then((p) => p.showShortcuts()) },
   { name: 'stop', desc: 'Stop the current run (Esc)', run: (app) => app.abort() },
@@ -473,7 +475,12 @@ export function openSettings(app) {
   const provSec = h('div',
     h('div.settings-sec', 'Providers'),
     row('Providers & API keys', 'Subscriptions, API keys for common providers, local models and custom endpoints',
-      h('button.btn.sm', { on: { click: () => { m.close(); app.connect.show(); } } }, 'Manage…')));
+      h('button.btn.sm', { on: { click: () => { m.close(); app.connect.show(); } } }, 'Manage…')),
+    row('Monthly budget', 'For pay-per-token models only. At 80% you get a warning; at 100% Sway switches to a free or subscription model. Empty = no limit.',
+      h('div.row', h('span', '$'), h('input.budget-input', { type: 'number', min: '0', step: '1', placeholder: 'no limit', value: s.budget?.monthly || '', on: { change: (e) => { const v = Math.max(0, Number(e.target.value) || 0); s.budget = { ...(s.budget || {}), monthly: v || null }; } } }),
+        h('span.pd-muted', (() => { const mo = new Date().toISOString().slice(0, 7); const sp = app.insights?.months?.[mo] || 0; return ` spent this month: $${sp.toFixed(2)}`; })()))),
+    row('Audit log', 'Every file an agent touched and every command it ran, saved per month on this PC', h('div.row', sw(s.audit !== false, (v) => { s.audit = v; }), h('button.btn.sm', { on: { click: async () => { const d = await invoke('audit_folder'); invoke('open_path', { path: d }).catch(() => {}); } } }, 'Open folder'))),
+    app.policy ? row('Managed by your organisation', `${app.policy.message || 'Some providers, models or commands are limited by a policy file.'} (${app.policy._path || ''})`, h('span.pd-muted', 'policy.json')) : null);
 
   const appSec = h('div',
     h('div.settings-sec', 'Appearance'),

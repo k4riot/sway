@@ -14,6 +14,7 @@ mod plugins;
 mod graphify;
 mod handoff;
 mod tray;
+mod policy;
 mod gitops;
 mod swarm;
 mod workflows;
@@ -704,6 +705,25 @@ async fn disk_free(path: Option<String>) -> Option<u64> {
         .await
         .ok()
         .flatten()
+}
+
+/// Organisation policy (policy.json), if an admin set one.
+#[tauri::command]
+fn policy_get() -> Option<serde_json::Value> {
+    policy::read_policy()
+}
+
+/// Audit log: one line per tool call, kept per month.
+#[tauri::command]
+fn audit_append(month: String, line: String) -> Result<(), String> {
+    policy::audit_append(&month, &line)
+}
+
+#[tauri::command]
+fn audit_folder() -> String {
+    let d = policy::audit_dir();
+    let _ = std::fs::create_dir_all(&d);
+    d.to_string_lossy().into_owned()
 }
 
 /// Tray icon tooltip: what Sway is doing right now.
@@ -1465,6 +1485,9 @@ fn main() {
             settings_file_read,
             autostart_get,
             set_tray_state,
+            policy_get,
+            audit_append,
+            audit_folder,
             disk_free,
             autostart_set,
             voice_type,

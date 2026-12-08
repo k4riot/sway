@@ -1968,3 +1968,5 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 5
 .setup-bar { height: 6px; border-radius: 6px; background: var(--border); overflow: hidden; }
 .setup-bar i { display: block; height: 100%; width: 2%; background: #e07a4f; transition: width 1s linear; }
 .setup-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cost-hint { margin-left: 8px; color: var(--warn); white-space: nowrap; }
+.budget-input { width: 90px; font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); }

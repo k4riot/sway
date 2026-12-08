@@ -27,3 +27,16 @@ test('spots edits outside the project', () => {
   assert.equal(outside(path.join(os.homedir(), '.bashrc'), cwd), true);
   assert.equal(outside(path.join(os.tmpdir(), 'scratch.txt'), cwd), false);
 });
+
+test('asks before secrets are read or committed', async () => {
+  const { secretFile } = await import('../extension/sway-guard.ts');
+  assert.ok(secretFile('.env'));
+  assert.ok(secretFile('config/.env.production'));
+  assert.ok(secretFile('C:\\Users\\me\\.ssh\\id_rsa'));
+  assert.ok(secretFile('certs/server.pem'));
+  assert.equal(secretFile('.env.example'), '');
+  assert.equal(secretFile('src/environment.ts'), '');
+  assert.ok(riskOf('cat .env'));
+  assert.ok(riskOf('git add .env'));
+  assert.equal(riskOf('cat README.md'), '');
+});
