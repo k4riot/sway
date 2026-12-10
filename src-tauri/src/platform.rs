@@ -244,9 +244,17 @@ pub fn autostart_get() -> bool {
 pub fn autostart_set(on: bool) -> Result<(), String> {
     if !cfg!(windows) {
         let file = autostart_file().ok_or("Not supported on this system")?;
+        return write_autostart(&file, on);
+    }
+    autostart_set_windows(on)
+}
+
+/// Creates or removes the macOS LaunchAgent / Linux .desktop entry at `file`.
+fn write_autostart(file: &Path, on: bool) -> Result<(), String> {
+    {
         if !on {
             if file.exists() {
-                std::fs::remove_file(&file).map_err(|e| e.to_string())?;
+                std::fs::remove_file(file).map_err(|e| e.to_string())?;
             }
             return Ok(());
         }
@@ -260,8 +268,11 @@ pub fn autostart_set(on: bool) -> Result<(), String> {
         if let Some(d) = file.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        return std::fs::write(&file, body).map_err(|e| e.to_string());
+        std::fs::write(file, body).map_err(|e| e.to_string())
     }
+}
+
+fn autostart_set_windows(on: bool) -> Result<(), String> {
     let mut cmd = std::process::Command::new("reg");
     if on {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -302,18 +313,19 @@ pub fn disk_free(path: &std::path::Path) -> Option<u64> {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, unix))]
 mod autostart_tests {
     #[test]
-    fn linux_autostart_round_trip() {
-        let d = std::env::temp_dir().join(format!("sway-xdg-{}", std::process::id()));
-        std::env::set_var("XDG_CONFIG_HOME", &d);
-        super::autostart_set(true).unwrap();
-        assert!(super::autostart_get());
-        let body = std::fs::read_to_string(d.join("autostart/sway.desktop")).unwrap();
-        assert!(body.contains("[Desktop Entry]") && body.contains("Exec="));
-        super::autostart_set(false).unwrap();
-        assert!(!super::autostart_get());
+    fn autostart_entry_round_trip() {
+        // A private folder, not $XDG_CONFIG_HOME: changing env vars would race with other tests (git reads them).
+        let d = std::env::temp_dir().join(format!("sway-autostart-{}", std::process::id()));
+        let file = d.join("autostart").join("sway.desktop");
+        super::write_autostart(&file, true).unwrap();
+        assert!(file.exists());
+        let body = std::fs::read_to_string(&file).unwrap();
+        assert!(body.contains("[Desktop Entry]") || body.contains("<plist"));
+        super::write_autostart(&file, false).unwrap();
+        assert!(!file.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 }
