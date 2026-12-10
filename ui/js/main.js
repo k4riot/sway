@@ -1500,6 +1500,7 @@ class App {
         this.runStart = Date.now();
         this.runToolCount = 0;
         this.runErrCount = 0;
+        this.runBlocked = 0;
         this.runBuilt = 0;
         if (this.settings.showLifecycle !== false) t.lifecycle('start', `Started${this.state.model ? ` · ${this.state.model.name || this.state.model.id}` : ''}`);
         this.state.isStreaming = true;
@@ -1514,7 +1515,8 @@ class App {
           if (ev.aborted) { t.lifecycle('stop', 'Stopped', sum); if (!this.retryAborted) { this.queue?.event('aborted'); this.autopilot?.aborted(); } }
           else if (this.routeErr) { t.lifecycle('err', 'Ended with an error', one(this.routeErr)); this.notify?.send('error', 'Sway · Task stopped with an error', this.routeErr); this.queue?.event('error', this.routeErr); if (!this.#hasFallback()) this.autopilot?.failed(); }
           else {
-            const line = t.lifecycle(this.runErrCount ? 'warn' : 'ok', this.runErrCount ? 'Finished · some tools failed' : 'Finished', sum);
+            const blocked = this.runBlocked ? ` · you blocked ${this.runBlocked === 1 ? 'a command' : this.runBlocked + ' commands'}` : '';
+            const line = t.lifecycle(this.runErrCount ? 'warn' : 'ok', (this.runErrCount ? 'Finished · some tools failed' : 'Finished') + blocked, sum);
             // Something got built: offer the one-click highlight reel right on the "Finished" line.
             if (this.runBuilt) { this.#turnChanges(line, this.lastPrompt?.message); this.preview?.afterEdits(); }
             if (this.runBuilt && line?.append && this.settings.reelOffer !== false) line.append(h('button.life-reel', { title: 'Turn this task into a short video for TikTok, Shorts, Reels or X', on: { click: () => showReel(this) } }, '🎬 Make a reel'));
@@ -1577,7 +1579,12 @@ class App {
         break;
       case 'tool_execution_update': t.toolUpdate(ev); break;
       case 'tool_execution_end':
-        if (ev.isError) this.runErrCount = (this.runErrCount || 0) + 1;
+        if (ev.isError) {
+          const r = ev.result;
+          const txt = typeof r === 'string' ? r : (r?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join(' ');
+          if (isUserBlock(txt)) this.runBlocked = (this.runBlocked || 0) + 1;
+          else this.runErrCount = (this.runErrCount || 0) + 1;
+        }
         t.toolEnd(ev);
         if (String(ev.toolName).startsWith('brain_') && this.brain.open) setTimeout(() => this.brain.refresh(), 300);
         break;

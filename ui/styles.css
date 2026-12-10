@@ -163,7 +163,7 @@ body.sb-hidden #sb-open { display: inline-flex; }
   height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px;
   border-bottom: 1px solid var(--border); background: var(--bg);
 }
-.title-wrap { display: flex; align-items: baseline; gap: 10px; min-width: 90px; flex: 1; }
+.title-wrap { display: flex; align-items: baseline; gap: 10px; min-width: 90px; flex: 1; overflow: hidden; }
 .session-title {
   font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46%;
   padding: 3px 6px; border-radius: 6px;
@@ -171,7 +171,7 @@ body.sb-hidden #sb-open { display: inline-flex; }
 .session-title:hover { background: var(--hover); }
 .cwd-chip {
   color: var(--muted); font: 12px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  padding: 2px 6px; border-radius: 6px; max-width: 40%;
+  padding: 2px 6px; border-radius: 6px; max-width: 40%; flex: 0 100 auto; min-width: 0;
 }
 .cwd-chip:hover { background: var(--hover); color: var(--text-2); }
 .top-actions { display: flex; align-items: center; gap: 6px; }
@@ -1653,6 +1653,7 @@ body.popout .brain-view .bg-bar > .icon-btn:last-child { display: none; }
   #model-chip .chip-sub { display: none; }
 }
 @container main (max-width: 640px) {
+  .branch-chip { display: none !important; }
   #model-chip { max-width: 120px; }
   .top-actions { gap: 2px; }
 }
@@ -1905,7 +1906,7 @@ button.pm-tier:hover { border-color: var(--accent); color: var(--text); }
 .st-now { color: var(--text-2); max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .st-now::before { content: '● '; color: #e07a4f; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
-.branch-chip { margin-left: 6px; padding: 1px 8px; border-radius: 999px; font: 11.5px/1.7 var(--font-mono); color: var(--muted); border: 1px solid var(--border); white-space: nowrap; }
+.branch-chip { margin-left: 6px; padding: 1px 8px; border-radius: 999px; font: 11.5px/1.7 var(--font-mono); color: var(--muted); border: 1px solid var(--border); white-space: nowrap; min-width: 0; flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; }
 .branch-chip.dirty { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 .life-chip { margin-left: 8px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text-2); font-size: 12px; cursor: pointer; }
 .life-chip:hover { border-color: rgba(224, 122, 79, .6); color: var(--text); }
