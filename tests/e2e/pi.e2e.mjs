@@ -8,7 +8,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -86,6 +86,29 @@ function startModel() {
   });
 }
 
+// On Windows a directory cannot be removed while any process holds a handle in it, or has it as its cwd, so
+// cleanup retries for a moment and never fails a test on its own.
+function rmTree(p) {
+  try {
+    rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
+  } catch (e) {
+    if (process.env.E2E_DEBUG) console.error(`cleanup left ${p} behind (${e.code})`);
+  }
+}
+
+// `shell: true` on win32 means the child is cmd.exe and pi is its grandchild: pi.kill() would leave the real pi
+// running, still holding the agent dir and the work dir open.
+function killTree(child) {
+  if (process.platform === 'win32' && child.pid) {
+    try {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    } catch {}
+  }
+  try {
+    child.kill();
+  } catch {}
+}
+
 // ── Driving pi like Sway does ─────────────────────────────────────────────────
 function agentDir(guard) {
   const dir = mkdtempSync(join(tmpdir(), 'sway-e2e-agent-'));
@@ -121,11 +144,25 @@ function run(prompt, { cwd, answer, guard } = {}) {
     const out = { work, asked: [], events: [], final: '', stderr: '' };
     let buf = '';
     let sent = false;
+    let settled = false;
     const finish = (err) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      pi.kill();
-      rmSync(agent, { recursive: true, force: true });
-      err ? reject(err) : resolve(out);
+      killTree(pi);
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        rmTree(agent);
+        err ? reject(err) : resolve(out);
+      };
+      // Wait for the process to actually be gone, or Windows refuses to remove its files.
+      if (pi.exitCode !== null || pi.signalCode !== null) cleanup();
+      else {
+        pi.once('exit', cleanup);
+        setTimeout(cleanup, 5000).unref();
+      }
     };
     const timer = setTimeout(() => finish(new Error(`pi timed out. stderr:\n${out.stderr.slice(-2000)}`)), TIMEOUT);
     const send = (obj) => pi.stdin.write(JSON.stringify(obj) + '\n');
@@ -240,7 +277,7 @@ test('bypass mode still asks before deleting outside the project', async () => {
     assert.match(r.asked[0], /outside this project/);
     assert.ok(existsSync(join(parent, 'neighbour')), 'neighbour survived');
   } finally {
-    rmSync(join(ROOT, '.e2e-work'), { recursive: true, force: true });
+    rmTree(join(ROOT, '.e2e-work'));
   }
 });
 
