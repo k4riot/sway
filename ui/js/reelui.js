@@ -70,6 +70,24 @@ export async function showReel(app, { format } = {}) {
   const capBox = h('textarea.reel-caption', { rows: 3, spellcheck: false }, caption(story));
   const saveBtn = h('button.btn.primary', { on: { click: () => save() } }, 'Save video');
   const cancelBtn = h('button.btn', { on: { click: () => busy?.abort() }, hidden: true }, 'Cancel');
+  // A still image of the receipt (time, files, lines, cost), for posts that don't want a video.
+  const imgBtn = h('button.btn', { title: 'Copy a still image of the result card (paste it into a post or message)', on: { click: async () => {
+    const r = new Reel(story, fmt);
+    await r.load();
+    const c = document.createElement('canvas');
+    c.width = r.W; c.height = r.H;
+    const st = r.scenes.find((x) => x.name === 'stats') || r.scenes[r.scenes.length - 1];
+    r.draw(c.getContext('2d'), st.t0 + st.d * 0.9);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      toast('Image copied: paste it into your post.', 'success', { timeout: 3000 });
+    } catch {
+      const a = h('a', { href: URL.createObjectURL(blob), download: 'sway-result.png' });
+      a.click();
+      toast('Saved the image (copying images isn\'t allowed here).', 'info', { timeout: 3000 });
+    }
+  } } }, 'Copy image');
   const copyBtn = h('button.btn', { on: { click: async () => toast((await copy(capBox.value)) ? 'Caption copied.' : 'Couldn\'t copy: select the text and copy it.', 'success', { timeout: 1800 }) } }, 'Copy caption');
 
   const body = h('div.modal-body.reel-body',
@@ -79,7 +97,7 @@ export async function showReel(app, { format } = {}) {
       h('div.reel-sect', h('div.reel-h', 'Caption'), capBox, h('small.reel-tip', 'Edit it if you like, then paste it with the video.')),
       h('div.reel-sect', status, bar),
       h('small.reel-tip', pickMime() ? 'Saved as an MP4 in the Sway folder inside your Videos folder, ready to post. A small Sway watermark is included.' : 'This window can\'t record video.')));
-  const m = modal({ title: 'Highlight reel', subtitle: 'Your task as a short video for TikTok, Shorts, Reels or X', body, footer: [copyBtn, h('span.spacer'), cancelBtn, saveBtn], wide: true, className: 'reel-modal', onClose: () => { playing = false; busy?.abort(); } });
+  const m = modal({ title: 'Highlight reel', subtitle: 'Your task as a short video for TikTok, Shorts, Reels or X', body, footer: [copyBtn, imgBtn, h('span.spacer'), cancelBtn, saveBtn], wide: true, className: 'reel-modal', onClose: () => { playing = false; busy?.abort(); } });
   requestAnimationFrame(loop);
 
   async function save() {

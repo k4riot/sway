@@ -68,6 +68,23 @@ export class Remote {
     }
   }
 
+  /** `/mcp`: lets other AI tools (Claude Code, Cursor, Codex…) give Sway tasks through an MCP server. */
+  async showMcp() {
+    if (!this.info) { try { this.info = await invoke('remote_start'); this.loop(); } catch (e) { toast(String(e), 'error'); return; } }
+    let path = '';
+    try { path = await invoke('mcp_script'); } catch (e) { toast(String(e), 'error'); return; }
+    const local = this.info.urls.find((u) => u.includes('127.0.0.1')) || this.info.urls[0];
+    const json = JSON.stringify({ mcpServers: { sway: { command: 'node', args: [path], env: { SWAY_URL: local } } } }, null, 2);
+    const cli = `claude mcp add sway --env SWAY_URL="${local}" -- node "${path}"`;
+    const block = (label, text) => h('div.mcp-block', h('div.mcp-h', label, h('button.btn.sm', { on: { click: () => navigator.clipboard?.writeText(text).then(() => toast('Copied.', 'success', { timeout: 1200 })) } }, 'Copy')), h('pre.mcp-code', text));
+    modal({ title: 'Use Sway from other AI tools', subtitle: 'An MCP server: Claude Code, Cursor, Codex or Claude Desktop can hand Sway tasks and check on them', wide: true,
+      body: h('div.modal-body.mcp-body',
+        h('p', 'Add this to the other tool\'s MCP settings. It gives it four tools: sway_status, sway_run_task, sway_queue_task and sway_stop. Sway has to be open, with the phone remote on (it is now). The key changes each time you turn the remote on, so update it then.'),
+        block('Claude Code (terminal)', cli),
+        block('Cursor, Claude Desktop and others (JSON)', json),
+        h('small.pp-tip', 'Needs Node.js (Sway installs it with pi).')) });
+  }
+
   async show() {
     const info = this.info || await invoke('remote_status').catch(() => null);
     const body = h('div.modal-body.rm-body');

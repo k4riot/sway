@@ -59,9 +59,13 @@ struct LaunchArgs {
     cwd: String,
     session: Option<String>,
     resume_latest: bool,
+    /// `--task "…"` / `run "…"`: a task to start as soon as Sway is ready.
+    task: Option<String>,
+    /// `--queue`: put the task in the queue instead of starting it right away.
+    queue: bool,
 }
 
-/// `pi-app [app] [DIR] [--cwd DIR] [--session FILE] [-c|--continue]`
+/// `pi-app [app] [DIR] [--cwd DIR] [--session FILE] [-c|--continue] [--task "…" | run "…"] [--queue]`
 /// The leading `app` is accepted because the `pi` shim forwards `pi app ...` verbatim.
 fn parse_args(settings: &Settings) -> LaunchArgs {
     let mut args = std::env::args().skip(1).peekable();
@@ -75,6 +79,8 @@ fn parse_args(settings: &Settings) -> LaunchArgs {
             "--session" | "-s" => out.session = args.next(),
             "--cwd" | "-C" => cwd = args.next().map(PathBuf::from),
             "-c" | "--continue" => out.resume_latest = true,
+            "--task" | "-t" | "run" => out.task = args.next().filter(|t| !t.trim().is_empty()),
+            "--queue" | "-q" => out.queue = true,
             other if !other.starts_with('-') && Path::new(other).is_dir() => {
                 cwd = Some(PathBuf::from(other))
             }
@@ -792,6 +798,11 @@ fn remote_status() -> Option<remote::RemoteInfo> {
 }
 
 #[tauri::command]
+fn mcp_script() -> Result<String, String> {
+    remote::mcp_script()
+}
+
+#[tauri::command]
 fn remote_publish(json: String) {
     remote::publish(json);
 }
@@ -1424,6 +1435,7 @@ fn quit_app(app: AppHandle, state: State<'_, AppState>) {
 }
 
 fn main() {
+    platform::init_portable();
     graphify::ensure_on_path();
     std::thread::spawn(setup::run);
     let settings = config::load();
@@ -1579,6 +1591,7 @@ fn main() {
             remote_stop,
             remote_status,
             remote_publish,
+            mcp_script,
             which_tools,
             preview_start,
             review_diff,

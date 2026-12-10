@@ -46,7 +46,28 @@ pub fn home_dir() -> PathBuf {
 }
 
 /// Per-user config folder for the app's own settings.
+/// Portable mode: a file named `portable` (or `portable.txt`) next to Sway keeps all of Sway's and pi's data in
+/// a `data` folder beside it (for a USB stick), instead of the user profile.
+pub fn portable_dir() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    (dir.join("portable").exists() || dir.join("portable.txt").exists()).then(|| dir.join("data"))
+}
+
+/// Called first thing at start-up: in portable mode, point pi at the portable data folder too.
+pub fn init_portable() {
+    if let Some(d) = portable_dir() {
+        let _ = std::fs::create_dir_all(d.join("pi-agent"));
+        if env::var_os("PI_CODING_AGENT_DIR").is_none() {
+            env::set_var("PI_CODING_AGENT_DIR", d.join("pi-agent"));
+        }
+    }
+}
+
 pub fn app_config_dir() -> PathBuf {
+    if let Some(d) = portable_dir() {
+        return d.join("sway");
+    }
     #[cfg(windows)]
     let base = env::var_os("APPDATA")
         .map(PathBuf::from)

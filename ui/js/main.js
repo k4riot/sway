@@ -156,6 +156,11 @@ class App {
     else await this.start({ cwd: this.launch.cwd, session: this.launch.session, resumeLatest: this.launch.resumeLatest });
     if (this.isPrivate) await this.#enforcePrivateModel();
     this.scheduler.start();
+    // `sway --task "…"` (or `sway run "…"`): start the task (or queue it with --queue) once everything is ready.
+    if (this.launch.task && this.settings.setupDone) {
+      const t = this.launch.task;
+      setTimeout(() => { if (this.launch.queue) { this.queue.add(t, { quiet: true }); if (!this.queue.running) this.queue.start(); } else this.sendPrompt(t, []).catch(() => {}); }, 1500);
+    }
     import('./whatsnew.js').then((w) => w.maybeShowWhatsNew(this)).catch(() => {});
     setTimeout(() => this.insights?.maybeWeekly?.(), 8000);
     // First launch after install: one sign-in, then a ready-made first task (Quick start).

@@ -25,6 +25,12 @@ All notable changes to Sway. The newest changes are at the top.
 - **Phone remote.** `/phone` shows a QR code: on the same Wi-Fi, your phone sees what Sway is doing, the latest
   messages and the queue, can send a task or add to the queue, answer a sign-off and stop a run. Off by default;
   the link carries a random key.
+- **Sway from other tools.** `/mcp`: an MCP server so Claude Code, Cursor, Codex or Claude Desktop can hand Sway
+  tasks and check on them (`sway_status`, `sway_run_task`, `sway_queue_task`, `sway_stop`), with the config to paste.
+  From a script or shortcut: `sway --task "fix the build"` (add `--queue` to queue it).
+- **Portable mode.** A file named `portable` next to Sway keeps all of Sway's and pi's data in a `data` folder beside
+  it, for a USB stick.
+- **Share image.** The highlight reel window can copy a still image of the result card for posts.
 - **Work modes.** One click (the Mode chip by the chat box, or `/mode`): **App builder** for people who don't code
   (plain words, always shows the result), **Learning** (explains each step, ends with an exercise), **Bug hunter**
   (failing test first, then the fix and the proof), **Data** (real numbers from your files, charts, cleaned copies)

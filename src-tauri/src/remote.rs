@@ -12,7 +12,10 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use crate::platform;
+
 const PAGE: &str = include_str!("../../ui/remote.html");
+const MCP_JS: &str = include_str!("../../scripts/sway-mcp.mjs");
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +55,16 @@ pub fn lan_ip() -> Option<String> {
     } else {
         Some(ip.to_string())
     }
+}
+
+/// Writes the MCP server script to Sway's folder and returns its path (for other AI tools' MCP settings).
+pub fn mcp_script() -> Result<String, String> {
+    let p = platform::app_config_dir().join("sway-mcp.mjs");
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&p, MCP_JS).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().into_owned())
 }
 
 pub fn status() -> Option<RemoteInfo> {
