@@ -18,6 +18,7 @@ mod policy;
 mod preview;
 mod review;
 mod remote;
+mod telegram;
 mod gitops;
 mod swarm;
 mod workflows;
@@ -828,6 +829,22 @@ fn remote_publish(json: String) {
     remote::publish(json);
 }
 
+/// Telegram bot: control Sway from anywhere, and get a message when tasks finish.
+#[tauri::command]
+async fn telegram_start(app: AppHandle, token: String, chat: Option<i64>, code: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || telegram::start(&app, token, chat, code)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn telegram_stop() {
+    telegram::stop();
+}
+
+#[tauri::command]
+async fn telegram_send(text: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || telegram::send(&text)).await.map_err(|e| e.to_string())?
+}
+
 /// Organisation policy (policy.json), if an admin set one.
 #[tauri::command]
 fn policy_get() -> Option<serde_json::Value> {
@@ -1609,6 +1626,9 @@ fn main() {
             autostart_get,
             set_tray_state,
             policy_get,
+            telegram_start,
+            telegram_stop,
+            telegram_send,
             remote_start,
             remote_stop,
             remote_status,
@@ -1636,6 +1656,7 @@ fn main() {
             if let tauri::RunEvent::Exit = event {
                 preview::stop();
                 remote::stop();
+                telegram::stop();
                 app.state::<AppState>().pty.kill_all();
                 app.state::<AppState>().swarm.stop_all();
                 app.state::<AppState>().pi.stop();

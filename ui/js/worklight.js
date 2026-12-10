@@ -86,6 +86,7 @@ export class WorkLight {
   needsYou(on = true) {
     this.set(on ? 'needs' : this.state === 'needs' ? 'idle' : this.state);
     this.app.sidebar?.mark?.(this.app.state.sessionFile, on ? 'review' : 'done');
+    if (on) this.app.telegram?.notify('needs', `Sway needs you: ${(this.app.firstUserText || 'your task').slice(0, 120)}`);
   }
 
   set(state) {

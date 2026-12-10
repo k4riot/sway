@@ -44,6 +44,7 @@ export function applyMode(mode, message) {
 export function speakable(text, max = 320) {
   const plain = String(text || '')
     .replace(/```[\s\S]*?```/g, ' (code) ')
+    .replace(/^.*\|.*\|.*$/gm, '')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s*[#>|-].*$/gm, (l) => l.replace(/^[\s#>|-]+/, ''))

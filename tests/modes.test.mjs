@@ -20,3 +20,7 @@ test('deploy prompt mentions what is installed', () => {
   assert.match(mod.deployPrompt({ vercel: true, netlify: false }), /installed here: vercel\./);
   assert.match(mod.deployPrompt({}, 'GitHub Pages'), /to GitHub Pages/);
 });
+
+test('tables are left out of spoken and chat summaries', () => {
+  assert.equal(mod.speakable('Here are the numbers.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAll good.'), 'Here are the numbers. All good.');
+});

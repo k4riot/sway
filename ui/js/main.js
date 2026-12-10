@@ -33,8 +33,9 @@ import { estimate, fmtRange, budgetState, monthOf } from './money.js';
 import { policyAllows } from './policy.js';
 import { Preview } from './preview.js';
 import { Review } from './review.js';
-import { Modes } from './modes.js';
+import { Modes, speakable } from './modes.js';
 import { Remote } from './remote.js';
+import { Telegram } from './telegram.js';
 captureErrors();
 import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
@@ -140,6 +141,7 @@ class App {
     this.review = new Review(this);
     this.modes = new Modes(this);
     this.remote = new Remote(this);
+    this.telegram = new Telegram(this);
     this.modes.render();
     this.autopilot = new Autopilot(this);
     this.autopilot.mount();
@@ -1536,6 +1538,7 @@ class App {
           if (!ev.aborted && this.state.model) this.router.clearCooldown(keyOf(this.state.model));
           const apAnswer = (this.lastAssistant?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
           if (!ev.aborted) this.modes?.speak(apAnswer);
+          if (!ev.aborted && this.runToolCount) this.telegram?.notify(this.routeErr ? 'failed' : 'done', `${this.routeErr ? 'Stopped with a problem' : 'Done'}: ${(this.firstUserText || 'your task').slice(0, 120)}\n\n${speakable(apAnswer, 600)}`);
           if (!ev.aborted && this.autopilot?.settled(apAnswer)) { /* Autopilot interview: no review, no sign-off */ }
           else if (!ev.aborted) this.#advisorCheckpoint().then((busy) => { if (!busy) this.#brainCheck(); });
         }

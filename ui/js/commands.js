@@ -94,6 +94,7 @@ export const BUILTINS = [
     if (!path) return;
     try { await invoke('settings_file_write', { path, text: replayHtml(steps, { title }) }); toast('Replay saved. Keys, emails and your user name were removed.', 'success', { timeout: 8000, actions: [{ label: 'Open it', run: () => invoke('open_path', { path }) }] }); } catch (e) { toast(String(e), 'error'); }
   } },
+  { name: 'telegram', desc: 'Control Sway from anywhere with your own Telegram bot, and get a message when tasks finish', keywords: 'chat bot remote notify phone message away anywhere', run: (app) => app.telegram.show() },
   { name: 'phone', desc: 'Phone remote: watch Sway, send tasks and answer sign-offs from your phone (same Wi-Fi)', keywords: 'mobile remote control qr wifi away', run: (app) => app.remote.show() },
   { name: 'leaderboard', desc: 'Which models do best on your own work, ranked', keywords: 'stats best model ranking scores', run: (app) => app.insights.showStats() },
   { name: 'audit', desc: 'Open the audit log: every file touched and command run, per month', keywords: 'log history security compliance', run: async () => { const d = await invoke('audit_folder'); invoke('open_path', { path: d }).catch(() => {}); } },

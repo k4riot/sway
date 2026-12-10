@@ -25,6 +25,11 @@ All notable changes to Sway. The newest changes are at the top.
 - **Phone remote.** `/phone` shows a QR code: on the same Wi-Fi, your phone sees what Sway is doing, the latest
   messages and the queue, can send a task or add to the queue, answer a sign-off and stop a run. Off by default;
   the link carries a random key.
+- **Telegram.** `/telegram`: connect your own bot (from @BotFather) and control Sway from anywhere: send a task,
+  /status, /stop, /queue. It messages you when a task finishes, fails or needs you. Only the paired chat is obeyed;
+  the token stays on this PC and never appears in the process list.
+- **Mac and Linux:** Night shift keeps the computer awake (caffeinate / systemd-inhibit) and "open Sway when I sign
+  in" works (LaunchAgent / XDG autostart).
 - **Sway from other tools.** `/mcp`: an MCP server so Claude Code, Cursor, Codex or Claude Desktop can hand Sway
   tasks and check on them (`sway_status`, `sway_run_task`, `sway_queue_task`, `sway_stop`), with the config to paste.
   From a script or shortcut: `sway --task "fix the build"` (add `--queue` to queue it).

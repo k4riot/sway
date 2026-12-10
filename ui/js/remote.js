@@ -50,14 +50,19 @@ export class Remote {
     switch (c?.type) {
       case 'prompt':
         if (!text) return;
-        toast(`From your phone: ${text.slice(0, 80)}`, 'info', { timeout: 4000 });
+        toast(`From your ${c.via === 'telegram' ? 'Telegram' : 'phone'}: ${text.slice(0, 80)}`, 'info', { timeout: 4000 });
+        if (c.via === 'telegram') app.telegram?.reply(app.state.isStreaming ? 'Busy right now, so it\'s in the queue.' : 'On it.');
         if (app.state.isStreaming) app.queue.add(text, { quiet: true }); else app.sendPrompt(text, []).catch(() => {});
         break;
       case 'queue':
-        if (text) { app.queue.add(text, { quiet: true }); if (!app.queue.running) app.queue.start(); }
+        if (text) { app.queue.add(text, { quiet: true }); if (!app.queue.running) app.queue.start(); if (c.via === 'telegram') app.telegram?.reply('Added to the queue.'); }
         break;
       case 'stop':
         app.abort?.();
+        if (c.via === 'telegram') app.telegram?.reply('Stopped.');
+        break;
+      case 'status':
+        app.telegram?.reply(app.telegram.statusText());
         break;
       case 'approve':
       case 'reject': {
