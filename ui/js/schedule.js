@@ -142,7 +142,7 @@ export class Scheduler {
         h('div.sch-when', kind, day, time, h('span.sch-every-wrap', every), words),
         h('div.sch-when', h('span.sch-label', 'In'), folderBtn, h('span.spacer'), addBtn)),
       h('small.sch-tip', 'Scheduled tasks run through the queue, unattended, while Sway is open. If Sway was closed at the time, the task runs once when you open it (within 12 hours). Turn on Night shift in the queue to have them wait out quota limits.'),
-      isTauri && /Windows/i.test(navigator.userAgent) ? this.autostartToggle() : null);
+      isTauri ? this.autostartToggle() : null);
     modal({ title: 'Scheduled tasks', subtitle: 'Sway does recurring jobs for you: tests, dependency updates, reports…', body, wide: true, onClose: () => { this.render = null; } });
   }
 
@@ -160,8 +160,8 @@ export class Scheduler {
   autostartToggle() {
     const box = h('input', { type: 'checkbox' });
     invoke('autostart_get').then((on) => { box.checked = !!on; }).catch(() => {});
-    box.addEventListener('change', () => invoke('autostart_set', { on: box.checked }).then(() => toast(box.checked ? 'Sway will open when you sign in to Windows.' : 'Sway won\'t open by itself anymore.', 'success', { timeout: 2500 })).catch((e) => { box.checked = !box.checked; toast(String(e), 'error'); }));
-    return h('label.sch-autostart', box, h('span', h('b', 'Open Sway when I sign in to Windows'), ' so scheduled tasks don\'t get missed'));
+    box.addEventListener('change', () => invoke('autostart_set', { on: box.checked }).then(() => toast(box.checked ? 'Sway will open when you sign in.' : 'Sway won\'t open by itself anymore.', 'success', { timeout: 2500 })).catch((e) => { box.checked = !box.checked; toast(String(e), 'error'); }));
+    return h('label.sch-autostart', box, h('span', h('b', 'Open Sway when I sign in'), ' so scheduled tasks don\'t get missed'));
   }
 }
 

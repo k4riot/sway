@@ -196,16 +196,44 @@ pub fn keep_awake(on: bool) -> Result<bool, String> {
     }
     #[cfg(not(windows))]
     {
-        Ok(false)
+        // macOS: caffeinate (built in). Linux: systemd-inhibit (most desktops). Both hold until the child is killed.
+        let mut cmd = if cfg!(target_os = "macos") {
+            let mut c = Command::new("caffeinate");
+            c.args(["-dims"]);
+            c
+        } else {
+            let mut c = Command::new("systemd-inhibit");
+            c.args(["--what=idle:sleep", "--who=Sway", "--why=Night shift is waiting to continue queued tasks", "--mode=block", "sleep", "infinity"]);
+            c
+        };
+        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        match cmd.spawn() {
+            Ok(child) => {
+                *guard = Some(child);
+                Ok(true)
+            }
+            Err(_) => Ok(false),
+        }
     }
 }
 
 /// "Open Sway when I sign in" (Windows): a per-user Run entry, no admin rights needed. Elsewhere: unsupported.
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
+/// Where macOS / Linux keep the "open at sign-in" entry.
+fn autostart_file() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        Some(home_dir().join("Library").join("LaunchAgents").join("app.sway.autostart.plist"))
+    } else if cfg!(unix) {
+        Some(env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home_dir().join(".config")).join("autostart").join("sway.desktop"))
+    } else {
+        None
+    }
+}
+
 pub fn autostart_get() -> bool {
     if !cfg!(windows) {
-        return false;
+        return autostart_file().map(|p| p.exists()).unwrap_or(false);
     }
     let mut cmd = std::process::Command::new("reg");
     cmd.args(["query", RUN_KEY, "/v", "Sway"]);
@@ -215,7 +243,24 @@ pub fn autostart_get() -> bool {
 
 pub fn autostart_set(on: bool) -> Result<(), String> {
     if !cfg!(windows) {
-        return Err("Starting with your computer is only available on Windows for now".into());
+        let file = autostart_file().ok_or("Not supported on this system")?;
+        if !on {
+            if file.exists() {
+                std::fs::remove_file(&file).map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
+        let exe = env::current_exe().map_err(|e| e.to_string())?;
+        let exe_s = exe.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;");
+        let body = if cfg!(target_os = "macos") {
+            format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>app.sway.autostart</string><key>ProgramArguments</key><array><string>{exe_s}</string></array><key>RunAtLoad</key><true/></dict></plist>\n")
+        } else {
+            format!("[Desktop Entry]\nType=Application\nName=Sway\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n", exe.display())
+        };
+        if let Some(d) = file.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        return std::fs::write(&file, body).map_err(|e| e.to_string());
     }
     let mut cmd = std::process::Command::new("reg");
     if on {
@@ -254,5 +299,21 @@ pub fn disk_free(path: &std::path::Path) -> Option<u64> {
         let line = text.lines().nth(1)?;
         let avail_kb: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
         Some(avail_kb * 1024)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod autostart_tests {
+    #[test]
+    fn linux_autostart_round_trip() {
+        let d = std::env::temp_dir().join(format!("sway-xdg-{}", std::process::id()));
+        std::env::set_var("XDG_CONFIG_HOME", &d);
+        super::autostart_set(true).unwrap();
+        assert!(super::autostart_get());
+        let body = std::fs::read_to_string(d.join("autostart/sway.desktop")).unwrap();
+        assert!(body.contains("[Desktop Entry]") && body.contains("Exec="));
+        super::autostart_set(false).unwrap();
+        assert!(!super::autostart_get());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
