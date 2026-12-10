@@ -41,3 +41,15 @@ test('reads the guard question into reason and command', async () => {
     { why: 'changes a file outside this project (C:\\x.txt)', command: '' });
   assert.equal(parseGuardTitle('Pick a model'), null);
 });
+
+test("a guard Block isn't treated as a tool error to fix", async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../ui/js/localbrain.js', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('export function isUserBlock'), src.indexOf("/** Sway's instant checks:"));
+  const { isUserBlock } = await import('data:text/javascript,' + encodeURIComponent(fn));
+  assert.ok(isUserBlock("The user blocked this: it deletes files and folders for good (rm -rf). Don't try it again"));
+  assert.ok(isUserBlock("Not approved (no answer): it deletes files"));
+  assert.ok(isUserBlock("Blocked by Sway's guard: this deletes files"));
+  assert.ok(isUserBlock(`This command is blocked by your organisation's policy ("curl"). Don't run it`));
+  assert.ok(!isUserBlock('error: could not compile `runtime`'));
+});

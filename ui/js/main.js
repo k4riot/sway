@@ -41,7 +41,7 @@ import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
 import { QuickStart } from './quickstart.js';
-import { brainPick, brainFollowUp, brainReview, brainAnswer, BRAIN_DEFAULT, hardChecks } from './localbrain.js';
+import { brainPick, brainFollowUp, brainReview, brainAnswer, BRAIN_DEFAULT, hardChecks, isUserBlock } from './localbrain.js';
 import { Swarm } from './swarm.js';
 import { Rewind } from './rewind.js';
 import { Insights } from './insights.js';
@@ -682,6 +682,8 @@ class App {
     if (ev.isError) {
       const r = ev.result;
       const text = (typeof r === 'string' ? r : (r?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join(' ')).replace(/\s+/g, ' ').trim();
+      // You said no (Sway's guard): that's your decision, not a failure to fix or work around.
+      if (isUserBlock(text)) { run.blocked = (run.blocked || 0) + 1; return; }
       const key = name + ':' + text.replace(/\d+/g, '#').slice(0, 120);
       const n = (run.errs.get(key) || 0) + 1;
       run.errs.set(key, n);

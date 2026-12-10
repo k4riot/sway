@@ -122,6 +122,11 @@ First split the user's request into each thing they asked for, then check every 
 PASS only work you would hand to the user as finished. A correct short answer to a question passes.
 Reply with JSON only: {"ok":true} or {"ok":false,"why":"exactly what is missing or wrong and what to do","done":"what is already done (short)","todo":"what is still left, as a short list"}`;
 
+/** A tool result that is the guard reporting your Block (or an unanswered question), not a real error. */
+export function isUserBlock(text) {
+  return /^(The user blocked this:|Blocked by Sway's guard:|Not approved \(no answer\):|This command is blocked by your organisation's policy)/.test(String(text || '').trim());
+}
+
 /** Sway's instant checks: no model call, so they run whether or not the local brain is on.
  *  Returns a failing verdict, or null when nothing is wrong. */
 export function hardChecks({ task, answer, toolErrors = 0, edits = 0, tools = [], strict = true }) {
