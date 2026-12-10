@@ -29,3 +29,15 @@ test('errors in plain words', () => {
   assert.ok(isTransient('socket hang up'));
   assert.ok(!isTransient('401 Unauthorized'));
 });
+
+test('reads the guard question into reason and command', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../ui/js/ui.js', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('export function parseGuardTitle'), src.indexOf('export function guardDialog'));
+  const { parseGuardTitle } = await import('data:text/javascript,' + encodeURIComponent(fn));
+  assert.deepEqual(parseGuardTitle('The agent wants to run something that deletes files and folders for good (rm -rf).\n\nrm -rf build'),
+    { why: 'deletes files and folders for good (rm -rf)', command: 'rm -rf build' });
+  assert.deepEqual(parseGuardTitle('The agent wants to run something that changes a file outside this project (C:\\x.txt).'),
+    { why: 'changes a file outside this project (C:\\x.txt)', command: '' });
+  assert.equal(parseGuardTitle('Pick a model'), null);
+});

@@ -2056,3 +2056,13 @@ body.pv-open #transcript-wrap, body.pv-open #dock { margin-right: var(--pv-w); }
 .tg-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
 .tg-token { font: 13px var(--font-mono); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); }
 .tg-small { font-size: 12px !important; color: var(--faint) !important; }
+
+/* Guard question */
+.guard-modal { max-width: 560px; }
+.guard-modal .modal-title::before { content: "🛡️ "; }
+.guard-body { display: flex; flex-direction: column; gap: 12px; }
+.guard-why { color: var(--text); font-size: 15px; line-height: 1.45; }
+.guard-cmd { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--err-bg); border: 1px solid var(--err-bd); color: var(--text);
+  font: 13px/1.5 var(--mono, ui-monospace, monospace); white-space: pre-wrap; word-break: break-all; max-height: 180px; overflow: auto; }
+.guard-help { color: var(--text-3, var(--text-2)); font-size: 13px; }
+.guard-modal .guard-always { margin-right: auto; }

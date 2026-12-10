@@ -2,7 +2,7 @@
 
 import { invoke } from './bridge.js';
 import { PiClient } from './rpc.js';
-import { h, ICONS, toast, picker, confirmDialog, inputDialog, questionDialog, modal, fmtTokens, fmtCost, baseName, esc, topModal } from './ui.js';
+import { h, ICONS, toast, picker, confirmDialog, inputDialog, questionDialog, guardDialog, parseGuardTitle, modal, fmtTokens, fmtCost, baseName, esc, topModal } from './ui.js';
 import { renderCtx } from './render.js';
 import { Transcript } from './transcript.js';
 import { Composer } from './composer.js';
@@ -1678,6 +1678,15 @@ class App {
           const v = await questionDialog({ title: q.header || 'Sway needs your input', question: q.question, context: q.context, options: q.options || [], multi: !!q.multi, autoPick: this.autopilot?.unattended && this.autopilot.autoPickMs ? { ms: this.autopilot.autoPickMs } : undefined });
           this.worklight?.set(this.state.isStreaming ? 'working' : 'idle');
           reply(v == null ? { cancelled: true } : { value: v });
+          break;
+        }
+        // Sway's guard: a proper "check this first" card, not a filterable list.
+        if (parseGuardTitle(req.title) && (req.options || []).some((o) => /^Block/i.test(o))) {
+          this.notify?.send('question', 'Sway · Check this first', parseGuardTitle(req.title).why);
+          this.worklight?.needsYou(true);
+          const v = await guardDialog({ title: req.title, options: req.options, timeout: req.timeout });
+          this.worklight?.set(this.state.isStreaming ? 'working' : 'idle');
+          reply(v ? { value: v } : { cancelled: true });
           break;
         }
         const it = await picker({

@@ -217,6 +217,36 @@ export function confirmDialog({ title, message, html, okLabel = 'OK', cancelLabe
   });
 }
 
+/**
+ * The guard's question (from extension/sway-guard.ts): what the agent wants to run, why it's risky, and three answers.
+ * Block is the default (Enter/Escape both keep you safe). Resolves to the chosen option label, or null.
+ */
+export function parseGuardTitle(title) {
+  const m = /^The agent wants to (?:run something that|do something that) ([\s\S]*?)\.(?:\n\n([\s\S]*))?$/.exec(String(title || ''));
+  return m ? { why: m[1], command: (m[2] || '').trim() } : null;
+}
+
+export function guardDialog({ title, options, timeout }) {
+  const g = parseGuardTitle(title) || { why: title, command: '' };
+  const once = options.find((o) => /^Allow once/i.test(o));
+  const always = options.find((o) => /^Always/i.test(o));
+  const block = options.find((o) => /^Block/i.test(o)) || null;
+  return new Promise((resolve) => {
+    let result = null;
+    const pickBtn = (label, cls) => label && h('button.btn' + cls, { on: { click: () => { result = label; m.close(); } } }, label === always ? 'Always allow here' : label);
+    const blockBtn = pickBtn(block, '.primary.guard-block');
+    const body = h('div.modal-body.guard-body',
+      h('div.guard-why', `The agent wants to run something that ${g.why}.`),
+      g.command ? h('pre.guard-cmd', g.command) : null,
+      h('div.guard-help', 'Nothing has run yet. Block it and the agent is told to find a safer way.'));
+    const m = modal({ title: 'Hold on — check this first', body, className: 'guard-modal',
+      footer: [pickBtn(always, '.guard-always'), pickBtn(once, ''), blockBtn].filter(Boolean),
+      onClose: () => resolve(result) });
+    if (timeout) attachTimeout(m, timeout);
+    requestAnimationFrame(() => blockBtn?.focus());
+  });
+}
+
 export function inputDialog({ title, placeholder = '', value = '', okLabel = 'OK', multiline = false, help, timeout }) {
   return new Promise((resolve) => {
     let result = null;
