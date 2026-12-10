@@ -2,7 +2,7 @@
 
 All notable changes to Sway. The newest changes are at the top.
 
-## Unreleased
+## 1.2.0 · 2026-12-09
 
 ### Added
 - **Compare models.** Run one task on 2–4 models at once (the new button next to the chat box, or `/compare`). Each

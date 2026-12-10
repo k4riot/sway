@@ -70,12 +70,15 @@ jobs:
             > Windows may show a SmartScreen warning because the installer isn't code-signed yet: click **More info → Run anyway**.
 
             ## What's inside
-            - **New: Highlight reels**: one click turns a finished task into a 25-second video for TikTok, Shorts, Reels or X
-            - **New: Automatic hand-off**: when Claude Code or Codex hits its usage limit, Sway carries on with the same task
-            - **New: Night shift**: queue tasks before bed; Sway waits out quota limits and keeps going, then leaves a morning report
-            - **New: Quick start**: one sign-in and a first project built for you in about a minute
-            - **Chats that never end**: no more constant compacting or "context full"; the full history stays searchable
-            - **One-click setup**: Node.js and pi are set up for you on first launch
+            - **New: Live preview with click-to-edit**: your app runs next to the chat; click any element and say what to change
+            - **New: Compare models**: one task on 2–4 models side by side, an AI judge, keep the best
+            - **New: Review and pull requests**: comment on any line, then open a GitHub PR in one click; `/issue 42` fixes an issue
+            - **New: Phone remote and Telegram**: send tasks, approve and get pinged from your phone, anywhere
+            - **New: Scheduled tasks**: "every weekday at 9am: run the tests and fix anything that fails"
+            - **New: Safety guard**: asks before rm -rf, force-pushes, secrets and edits outside your project; Undo per task
+            - **New: Work modes**: App builder (no code talk), Learning, Bug hunter, Data, Docs, Game dev
+            - **Highlight reels**, **automatic hand-off** when Claude Code or Codex hits its limit, **Night shift**, **Quick start**
+            - **Chats that never end** and **one-click setup**
             - **Autopilot**: answer an in-depth interview about what you want, then leave. Sway builds, tests, looks at
               and keeps improving the work until you turn it off, then wraps it into a finished result
             - **Checked before it counts as done**: every result is checked against what you asked (visual work is
