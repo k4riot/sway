@@ -47,6 +47,23 @@ jobs:
         working-directory: src-tauri
         run: cargo test workflows -- --ignored --nocapture
 
+  # End to end: the real pi agent over RPC, a scripted fake model and Sway's guard. No accounts or real models.
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pi
+        run: npm install -g @earendil-works/pi-coding-agent
+      - name: End-to-end tests
+        run: node --test --test-force-exit --test-reporter=spec tests/e2e/pi.e2e.mjs
+
   # Compile check for the macOS/Linux builds.
   unix:
     strategy:

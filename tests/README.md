@@ -14,4 +14,8 @@
 real browser: serve `ui/` (for example `python -m http.server` inside it) and open `index.html?mock=1`, which runs
 the whole interface against a mock backend with sample data.
 
+End to end: `tests/e2e/pi.e2e.mjs` runs the real pi agent over RPC (the way Sway drives it) against a scripted fake
+model on localhost, with Sway's guard installed: replies, file writes and reads, and Block / Allow once / dismissed
+guard questions. Install pi first (`npm i -g @earendil-works/pi-coding-agent`) or point `PI_BIN` at it.
+
 Rust tests: `cargo test` in `src-tauri/`. CI runs both, plus a type-check of the pi extensions.
