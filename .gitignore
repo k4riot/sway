@@ -3,3 +3,4 @@ src-tauri/gen/
 ui/vendor/xterm/
 node_modules/
 *.log
+.e2e-work/

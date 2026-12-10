@@ -32,6 +32,10 @@ const SCRIPTS = {
     () => ({ tool: 'bash', args: { command: 'rm -rf build' } }),
     (last) => ({ text: 'TOOL SAID: ' + last.slice(0, 300) }),
   ],
+  wipeout: [
+    () => ({ tool: 'bash', args: { command: 'rm -rf ../neighbour' } }),
+    (last) => ({ text: 'TOOL SAID: ' + last.slice(0, 300) }),
+  ],
   readback: [
     () => ({ tool: 'read', args: { path: 'notes.md' } }),
     (last) => ({ text: last.includes('secret-word-42') ? 'FOUND THE WORD' : 'MISSING THE WORD' }),
@@ -83,7 +87,7 @@ function startModel() {
 }
 
 // ── Driving pi like Sway does ─────────────────────────────────────────────────
-function agentDir() {
+function agentDir(guard) {
   const dir = mkdtempSync(join(tmpdir(), 'sway-e2e-agent-'));
   mkdirSync(join(dir, 'extensions'));
   writeFileSync(
@@ -100,12 +104,13 @@ function agentDir() {
     }),
   );
   copyFileSync(join(ROOT, 'extension', 'sway-guard.ts'), join(dir, 'extensions', 'sway-guard.ts'));
+  if (guard) writeFileSync(join(dir, 'sway-guard.json'), JSON.stringify(guard));
   return dir;
 }
 
 /** Runs one prompt to the end. `answer` replies to the guard's question ('none' = dismiss it). */
-function run(prompt, { cwd, answer } = {}) {
-  const agent = agentDir();
+function run(prompt, { cwd, answer, guard } = {}) {
+  const agent = agentDir(guard);
   const work = cwd || mkdtempSync(join(tmpdir(), 'sway-e2e-work-'));
   return new Promise((resolve, reject) => {
     const pi = spawn(PI, ['--mode', 'rpc', '--no-session', '--no-skills', '--no-context-files', '--model', 'fake/m', '--agent-dir', agent], {
@@ -214,6 +219,29 @@ test('the guard lets it through on Allow once', async () => {
 test('dismissing the question counts as Block', async () => {
   const r = await run('cleanup the build', { cwd: withBuild(), answer: 'none' });
   assert.ok(existsSync(join(r.work, 'build')), 'build folder survived');
+});
+
+test('bypass mode: cleanup inside the project runs without asking', async () => {
+  const r = await run('cleanup the build', { cwd: withBuild(), guard: { mode: 'bypass' } });
+  assert.equal(r.asked.length, 0, 'not asked');
+  assert.ok(!existsSync(join(r.work, 'build')), 'build folder removed');
+});
+
+test('bypass mode still asks before deleting outside the project', async () => {
+  // Outside the temp folder (which the guard treats as scratch space), so "outside the project" really is.
+  mkdirSync(join(ROOT, '.e2e-work'), { recursive: true });
+  const parent = mkdtempSync(join(ROOT, '.e2e-work', 'p-'));
+  const work = join(parent, 'proj');
+  mkdirSync(work);
+  mkdirSync(join(parent, 'neighbour'));
+  const r = await run('wipeout please', { cwd: work, guard: { mode: 'bypass' }, answer: 'Block it' }).finally(() => {});
+  try {
+    assert.equal(r.asked.length, 1, 'asked');
+    assert.match(r.asked[0], /outside this project/);
+    assert.ok(existsSync(join(parent, 'neighbour')), 'neighbour survived');
+  } finally {
+    rmSync(join(ROOT, '.e2e-work'), { recursive: true, force: true });
+  }
 });
 
 test('the model saw the built-in tools', () => {
