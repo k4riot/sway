@@ -467,6 +467,7 @@ The runtime is up; gameplay FPS hasn't been measured yet.`;
         case 'telegram_start': window.__tg = args; return 'sway_helper_bot';
         case 'telegram_stop': return null;
         case 'telegram_send': (window.__tgSent ||= []).push(args.text); return null;
+        case 'guard_mode': { const k = args.scope ? 'mock.guard.' + args.scope : 'mock.guard'; if (args.mode) { if (args.mode === 'default') localStorage.removeItem(k); else localStorage.setItem(k, args.mode); } return (args.scope && localStorage.getItem('mock.guard.' + args.scope)) || localStorage.getItem('mock.guard') || 'careful'; }
         case 'preview_start': return { url: 'preview-demo.html', kind: 'static', command: '' };
         case 'preview_stop': return null;
         case 'project_files': return ['src/main.rs', 'src/residency.rs', 'src/renderer/resize.rs', 'src/renderer/fence.rs', 'tests/residency.rs', 'Cargo.toml', 'README.md', 'docs/profiles.md'];

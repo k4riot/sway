@@ -2,6 +2,23 @@
 
 All notable changes to Sway. The newest changes are at the top.
 
+## Unreleased
+
+### Added
+- **Bypass mode for the safety guard** (`/guard`, or the 🛡️ badge in the status bar while it's on). Sway only stops
+  to ask when it truly matters: deleting outside the project or whole drives, formatting disks, force-pushing to
+  main, dropping databases, piping internet scripts into a shell, publishing, committing secrets and system files.
+  Cleanup inside the project just runs. Set it everywhere or per project; team policy still applies.
+- **End-to-end tests in CI** with the real pi agent, a scripted model and the guard, on Windows and Linux.
+
+### Changed
+- Guard questions are a proper "Hold on — check this first" card with the exact command; Block is the default.
+
+### Fixed
+- Blocking a command no longer makes the quality check tell the agent to "fix" it (which nudged it to work around
+  you), and the Finished line says "you blocked a command" instead of "some tools failed".
+- The branch badge no longer runs under the toolbar on narrow windows.
+
 ## 1.2.0 · 2026-12-09
 
 ### Added

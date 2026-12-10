@@ -3,6 +3,11 @@
 // policy.json can block commands outright. You answer Allow once / Always allow in this project / Block. Answers
 // you make "always" are remembered per project in sway-guard.json in pi's agent folder.
 //
+// Bypass mode ("mode": "bypass" in sway-guard.json, globally or as "mode:<project folder>") only asks when it's
+// truly needed: deleting things outside the project or whole drives/home folders, formatting disks, force-pushing
+// to main, dropping databases, piping internet scripts into a shell, publishing packages, the registry, shutdowns,
+// committing secrets and edits in system folders. Everyday cleanup inside the project just runs.
+//
 // No answer within 2 minutes (for example during an unattended Night shift) counts as Block, and the agent is told
 // why, so it can find a safer way. Parallel agents and compare runs work in throwaway copies and skip the guard.
 
@@ -82,7 +87,56 @@ function linked(cwd: string): string[] {
 	return Array.isArray(v) ? v : [];
 }
 
-function load(): Record<string, string[]> {
+/** Bypass mode: what still needs a yes. Returns why ("" = just run it). */
+export function critical(tool: string, input: any, cwd: string, linkedRoots: string[] = []): string {
+	const inside = (p: string) => !outside(p, cwd) || linkedRoots.some((r) => !outside(p, r));
+	if (tool === "bash" || tool === "powershell") {
+		const c = String(input?.command || "");
+		const why = riskOf(c);
+		const ALWAYS_ASK = /formats a disk|writes straight to a disk|deletes database data|runs a script straight from the internet|publishes a package|Windows registry|shuts down/;
+		if (ALWAYS_ASK.test(why)) return why;
+		if (/overwrites history on the remote/.test(why)) {
+			// Force-pushing your own branch is routine; the main branch (or no branch named) isn't.
+			const m = /\bgit\s+push\b([^|;&]*)/i.exec(c);
+			const args = (m?.[1] || "").split(/\s+/).filter((a) => a && !a.startsWith("-"));
+			const branch = args[1] || "";
+			if (!branch || /^\+?(HEAD:)?(main|master|trunk|develop|production|release)$/i.test(branch.replace(/^.*:/, ""))) return why + " on the main branch";
+			return "";
+		}
+		if (/^deletes /.test(why)) {
+			// Deleting inside the project is fine; outside it, or anything sweeping, isn't.
+			const m = /\b(?:rm|Remove-Item|rd|rmdir|del)\b([^|;&]*)/i.exec(c);
+			if (!m) return ""; // git clean and friends only touch this repository
+			const targets = (m?.[1] || "").split(/\s+/).map((t) => t.replace(/^["']|["',]$/g, "")).filter((t) => t && !/^-[a-zA-Z-]+$/.test(t) && !/^\/[a-zA-Z]$/.test(t));
+			const sweeping = (t: string) => /^(\/|~|~\/|\$HOME|\$env:USERPROFILE|%USERPROFILE%|[A-Za-z]:\\?|\*|\.\.?\/?|\.\.\\?)$/i.test(t) || /^~[\\/]?[^\\/]*$/.test(t);
+			const bad = targets.find((t) => sweeping(t) || (/^[A-Za-z]:[\\/]/.test(t) && process.platform !== "win32") || (/[$%`]/.test(t) ? true : !inside(t.replace(/^~(?=$|[\\/])/, os.homedir()))));
+			if (!targets.length || bad) return `${why}${bad ? ` (${bad})` : ""}, reaching outside this project`;
+			return "";
+		}
+		if (/secrets/.test(why) && /\bgit\s+add\b/i.test(c)) return why;
+		return "";
+	}
+	if (tool === "edit" || tool === "write") {
+		const file = String(input?.path || input?.file_path || "");
+		if (inside(file)) return "";
+		const abs = path.resolve(cwd, file).replace(/\\/g, "/");
+		const home = os.homedir().replace(/\\/g, "/");
+		if (/^([a-z]:)?\/(windows|program files( \(x86\))?|programdata|etc|usr|bin|sbin|boot|system|library|private\/etc)(\/|$)/i.test(abs)
+			|| abs.toLowerCase().startsWith((home + "/.ssh").toLowerCase()) || /\/\.(bashrc|zshrc|profile|gitconfig)$/i.test(abs)) {
+			return `changes a system or account file outside this project (${file})`;
+		}
+		return "";
+	}
+	return "";
+}
+
+/** "careful" (asks for anything risky, the default) or "bypass" (asks only when truly needed). */
+export function guardMode(store: Record<string, any>, cwd: string): "careful" | "bypass" {
+	const v = store[`mode:${cwd}`] ?? store.mode;
+	return v === "bypass" ? "bypass" : "careful";
+}
+
+function load(): Record<string, any> {
 	try { return JSON.parse(fs.readFileSync(STORE, "utf8")) || {}; } catch { return {}; }
 }
 
@@ -122,7 +176,13 @@ export default function swayGuard(pi: any) {
 			}
 		}
 		if (!why) return undefined;
-		if ((load()[cwd] || []).includes(key)) return undefined;
+		const store = load();
+		if (guardMode(store, cwd) === "bypass") {
+			const need = critical(tool, input, cwd, linked(cwd));
+			if (!need) return undefined;
+			why = need;
+		}
+		if ((store[cwd] || []).includes(key)) return undefined;
 		if (!ctx?.hasUI || !ctx.ui?.select) return { block: true, reason: `Blocked by Sway's guard: this ${why}. Find a safer way, or ask the user to run it.` };
 		const what = tool === "bash" || tool === "powershell" ? `\n\n${String(input.command).slice(0, 400)}` : "";
 		const answer = await ctx.ui.select(`The agent wants to run something that ${why}.${what}`, [ONCE, ALWAYS, BLOCK], { timeout: 120_000 }).catch(() => undefined);

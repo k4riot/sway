@@ -6,6 +6,7 @@ import { runDoctor } from './doctor.js';
 // a real terminal. Extension commands, prompt templates and skills come from `get_commands`.
 
 import { invoke } from './bridge.js';
+import { showGuardMode, setGuardMode } from './guardmode.js';
 import { h, ICONS, picker, modal, confirmDialog, inputDialog, toast, copyText, relTime, fmtTokens, fmtCost, baseName, esc } from './ui.js';
 
 /** @type {{name:string,args?:string,desc:string,run:(app:any,arg:string)=>any,terminal?:boolean,keywords?:string}[]} */
@@ -95,6 +96,11 @@ export const BUILTINS = [
     try { await invoke('settings_file_write', { path, text: replayHtml(steps, { title }) }); toast('Replay saved. Keys, emails and your user name were removed.', 'success', { timeout: 8000, actions: [{ label: 'Open it', run: () => invoke('open_path', { path }) }] }); } catch (e) { toast(String(e), 'error'); }
   } },
   { name: 'telegram', desc: 'Control Sway from anywhere with your own Telegram bot, and get a message when tasks finish', keywords: 'chat bot remote notify phone message away anywhere', run: (app) => app.telegram.show() },
+  { name: 'guard', desc: 'Safety guard: Careful (asks before anything risky) or Bypass (asks only when truly needed). /guard bypass, /guard careful', keywords: 'safety bypass yolo permissions ask approve careful auto allow', run: (app, args) => {
+    const a = String(args || '').trim().toLowerCase();
+    if (a === 'bypass' || a === 'careful') return setGuardMode(app, a, 'all');
+    return showGuardMode(app);
+  } },
   { name: 'phone', desc: 'Phone remote: watch Sway, send tasks and answer sign-offs from your phone (same Wi-Fi)', keywords: 'mobile remote control qr wifi away', run: (app) => app.remote.show() },
   { name: 'leaderboard', desc: 'Which models do best on your own work, ranked', keywords: 'stats best model ranking scores', run: (app) => app.insights.showStats() },
   { name: 'audit', desc: 'Open the audit log: every file touched and command run, per month', keywords: 'log history security compliance', run: async () => { const d = await invoke('audit_folder'); invoke('open_path', { path: d }).catch(() => {}); } },

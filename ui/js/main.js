@@ -41,6 +41,7 @@ import { TermView, terminalAvailable, warnNoXterm } from './termview.js';
 import { TerminalLauncher } from './termlauncher.js';
 import { ConnectView, tuneLocal, LOCAL_FALLBACK } from './connect.js';
 import { QuickStart } from './quickstart.js';
+import { refreshGuardBadge } from './guardmode.js';
 import { brainPick, brainFollowUp, brainReview, brainAnswer, BRAIN_DEFAULT, hardChecks, isUserBlock } from './localbrain.js';
 import { Swarm } from './swarm.js';
 import { Rewind } from './rewind.js';
@@ -1421,6 +1422,7 @@ class App {
 
   /** The git branch badge next to the folder (with how many files have uncommitted changes). */
   async refreshBranch() {
+    refreshGuardBadge(this).catch(() => {});
     const el = document.getElementById('branch-chip');
     if (!el || !this.state.cwd) return;
     let r = null;

@@ -400,6 +400,52 @@ fn guard_link(cwd: String, folders: Vec<String>) -> Result<(), String> {
     std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap_or_default()).map_err(|e| e.to_string())
 }
 
+/// The guard's mode: "careful" (asks before anything risky) or "bypass" (asks only when truly needed).
+/// `scope` is a project folder for a per-project setting, or None for the default. `mode` None just reads.
+/// Returns the mode now in force for `scope` ("careful" when nothing is set).
+#[tauri::command]
+fn guard_mode(scope: Option<String>, mode: Option<String>) -> Result<String, String> {
+    guard_mode_at(&platform::pi_agent_dir().join("sway-guard.json"), scope, mode)
+}
+
+fn guard_mode_at(p: &Path, scope: Option<String>, mode: Option<String>) -> Result<String, String> {
+    let mut v: serde_json::Value = std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    let key = scope.as_ref().map(|c| format!("mode:{c}")).unwrap_or_else(|| "mode".into());
+    if let Some(m) = mode {
+        let o = v.as_object_mut().ok_or("sway-guard.json isn't an object")?;
+        match m.as_str() {
+            "bypass" | "careful" => { o.insert(key.clone(), serde_json::json!(m)); }
+            "default" | "" => { o.remove(&key); }
+            other => return Err(format!("Unknown guard mode: {other}")),
+        }
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(p, serde_json::to_string_pretty(&v).unwrap_or_default()).map_err(|e| e.to_string())?;
+    }
+    let get = |k: &str| v.get(k).and_then(|x| x.as_str()).map(String::from);
+    let now = scope.as_ref().and_then(|c| get(&format!("mode:{c}"))).or_else(|| get("mode")).unwrap_or_else(|| "careful".into());
+    Ok(if now == "bypass" { now } else { "careful".into() })
+}
+
+#[cfg(test)]
+mod guard_mode_tests {
+    use super::*;
+    #[test]
+    fn project_setting_beats_default() {
+        let dir = std::env::temp_dir().join(format!("sway-gm-{}", std::process::id()));
+        let p = dir.join("sway-guard.json");
+        assert_eq!(guard_mode_at(&p, None, None).unwrap(), "careful");
+        assert_eq!(guard_mode_at(&p, None, Some("bypass".into())).unwrap(), "bypass");
+        assert_eq!(guard_mode_at(&p, Some("C:/proj".into()), None).unwrap(), "bypass");
+        assert_eq!(guard_mode_at(&p, Some("C:/proj".into()), Some("careful".into())).unwrap(), "careful");
+        assert_eq!(guard_mode_at(&p, Some("C:/other".into()), None).unwrap(), "bypass");
+        assert_eq!(guard_mode_at(&p, Some("C:/proj".into()), Some("default".into())).unwrap(), "bypass");
+        assert!(guard_mode_at(&p, None, Some("yolo".into())).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// Settings export/import: only .json files, picked by you in a file dialog.
 #[tauri::command]
 fn settings_file_write(path: String, text: String) -> Result<(), String> {
@@ -1622,6 +1668,7 @@ fn main() {
             project_note_write,
             settings_file_write,
             guard_link,
+            guard_mode,
             settings_file_read,
             autostart_get,
             set_tray_state,

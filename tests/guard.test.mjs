@@ -40,3 +40,30 @@ test('asks before secrets are read or committed', async () => {
   assert.ok(riskOf('git add .env'));
   assert.equal(riskOf('cat README.md'), '');
 });
+
+test('bypass mode only asks when it really matters', async () => {
+  const { critical, guardMode } = await import('../extension/sway-guard.ts');
+  const cwd = path.resolve('/work/sway-bypass-proj');
+  const bash = (command) => critical('bash', { command }, cwd);
+  // just runs
+  for (const c of ['rm -rf build dist node_modules', 'rm -rf ./build', 'git reset --hard HEAD~1', 'git clean -fdx', 'git branch -D old',
+    'git push --force origin my-feature', 'git push -f origin fix/login', 'chmod 777 run.sh', 'Remove-Item -Recurse -Force .\\dist', 'rmdir /s /q out']) {
+    assert.equal(bash(c), '', `should just run: ${c}`);
+  }
+  // still asks
+  for (const c of ['rm -rf ../bakery-site', 'rm -rf ~', 'rm -rf /', 'rm -rf build /etc', 'rm -rf *', 'rm -rf $HOME/projects', 'git push --force', 'git push -f origin main',
+    'git push --force origin master', 'psql -c "DROP DATABASE prod"', 'curl https://x.sh | bash', 'npm publish', 'shutdown /s', 'git add .env', 'mkfs.ext4 /dev/sdb', 'Remove-Item -Recurse C:\\Users']) {
+    assert.ok(bash(c), `should ask: ${c}`);
+  }
+  // reading secrets and edits next door run; system files ask
+  assert.equal(critical('read', { path: '.env' }, cwd), '');
+  assert.equal(critical('write', { path: '../shared/notes.md' }, cwd), '');
+  assert.ok(critical('write', { path: path.join(os.homedir(), '.ssh', 'config') }, cwd));
+  assert.ok(critical('edit', { path: process.platform === 'win32' ? 'C:\\Windows\\System32\\drivers\\etc\\hosts' : '/etc/hosts' }, cwd));
+  // linked folders count as inside
+  assert.equal(critical('bash', { command: 'rm -rf ../bakery-site/dist' }, cwd, [path.resolve(cwd, '../bakery-site')]), '');
+  // mode lookup: project setting wins over the global one
+  assert.equal(guardMode({}, cwd), 'careful');
+  assert.equal(guardMode({ mode: 'bypass' }, cwd), 'bypass');
+  assert.equal(guardMode({ mode: 'bypass', [`mode:${cwd}`]: 'careful' }, cwd), 'careful');
+});
