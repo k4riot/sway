@@ -23,6 +23,10 @@ export const MODES = {
     name: 'Data', icon: '📊', desc: 'Analyse CSV, Excel, JSON or a database: answers, charts and cleaned files.',
     text: 'This is data work. Load the data with a script (Python with pandas, or whatever is installed), check its shape and quality first (missing values, odd types, duplicates), then answer the question with real numbers computed from the data, never estimates. Show results as a small table and, where it helps, a chart (save it as a PNG and show it). Save any cleaned or derived data as new files, never overwrite the original.',
   },
+  game: {
+    name: 'Game dev', icon: '🎮', desc: 'Knows Unity, Unreal, Godot, Roblox and web games: gameplay feel, performance and playtesting.',
+    text: 'This is game development. Work out the engine from the project (Unity C#, Unreal C++/Blueprints, Godot GDScript, Roblox Luau, or a web game) and follow its conventions. Care about game feel (responsiveness, juice, clear feedback) and frame time: no allocations or expensive lookups in per-frame code, and never trust the client in multiplayer. For a web game, run it and check it plays; for an engine project, tell me exactly what to test in the editor and what I should see.',
+  },
   docs: {
     name: 'Docs', icon: '📝', desc: 'Writes and updates documentation: README, comments, guides, kept in step with the code.',
     text: 'This is documentation work. Read the code first so everything you write is accurate. Write for a newcomer: short sentences, real examples that work, and the commands they actually need. Update the README and any docs this affects, and don\'t describe features that don\'t exist.',
@@ -59,7 +63,16 @@ export class Modes {
 
   get current() { return MODES[this.app.settings.mode] ? this.app.settings.mode : 'normal'; }
 
-  wrap(message) { return applyMode(this.current, message); }
+  wrap(message) {
+    const out = applyMode(this.current, message);
+    // Linked folders (multi-repo work) for this project: tell the agent they're in scope.
+    const key = String(this.app.state.cwd || '').replace(/[\\/]+$/, '').toLowerCase();
+    const links = this.app.settings.projects?.[key]?.linked || [];
+    if (!links.length || String(message).startsWith('/') || String(message).startsWith('[Sway')) return out;
+    const note = `This task may also read and change these related projects when needed: ${links.join('; ')}. Keep changes in each project consistent with the others.`;
+    if (out !== message) return out.replace(/^(\[Sway mode: [^\]]+)\] /, `$1 · ${links.length} linked] ${note} `);
+    return `[Sway mode: ${links.length} linked folder${links.length === 1 ? '' : 's'}] ${note}\n\n${message}`;
+  }
 
   async choose() {
     const items = Object.entries(MODES).map(([id, m]) => ({ id, title: `${m.icon ? `${m.icon} ` : ''}${m.name}`, sub: m.desc, current: id === this.current }));

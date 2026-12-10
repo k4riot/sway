@@ -28,6 +28,12 @@ All notable changes to Sway. The newest changes are at the top.
 - **Sway from other tools.** `/mcp`: an MCP server so Claude Code, Cursor, Codex or Claude Desktop can hand Sway
   tasks and check on them (`sway_status`, `sway_run_task`, `sway_queue_task`, `sway_stop`), with the config to paste.
   From a script or shortcut: `sway --task "fix the build"` (add `--queue` to queue it).
+- **Replays.** `/replay` saves the chat as one HTML file that plays it back step by step (prompt, tool steps,
+  answers) in any browser, with keys, emails and your user name removed.
+- **Linked folders.** In `/project`, link other projects (say the backend for this frontend): the agent is told it
+  may change them too, and the safety guard treats them as part of the project.
+- **Game dev mode** (Unity, Unreal, Godot, Roblox, web games) and ready-made schedules (morning test run, nightly
+  dependency update, weekly docs refresh, weekly code health).
 - **Portable mode.** A file named `portable` next to Sway keeps all of Sway's and pi's data in a `data` folder beside
   it, for a USB stick.
 - **Share image.** The highlight reel window can copy a still image of the result card for posts.

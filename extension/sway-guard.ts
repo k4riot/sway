@@ -76,6 +76,12 @@ export function outside(file: string, cwd: string): boolean {
 
 const STORE = path.join(process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent"), "sway-guard.json");
 
+/** Other folders linked to this project in Sway (multi-repo tasks): edits there aren't "outside". */
+function linked(cwd: string): string[] {
+	const v = (load() as any)[`linked:${cwd}`];
+	return Array.isArray(v) ? v : [];
+}
+
 function load(): Record<string, string[]> {
 	try { return JSON.parse(fs.readFileSync(STORE, "utf8")) || {}; } catch { return {}; }
 }
@@ -110,7 +116,7 @@ export default function swayGuard(pi: any) {
 			key = `secret:${input.path || input.file_path || ""}`;
 		} else if (tool === "edit" || tool === "write") {
 			const file = input.path || input.file_path || "";
-			if (outside(file, cwd)) {
+			if (outside(file, cwd) && linked(cwd).every((root) => outside(file, root))) {
 				why = `changes a file outside this project (${file})`;
 				key = `out:${path.dirname(path.resolve(cwd, file))}`;
 			}

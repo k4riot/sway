@@ -121,9 +121,15 @@ export async function showProjectSettings(app) {
   try { note = await invoke('project_note_read', { cwd }); } catch { note = ''; }
   const sel = h('select.pp-model', h('option', { value: '' }, 'Same as everywhere else'), ...models.map((m) => h('option', { value: `${m.provider}/${m.id}`, selected: p.model === `${m.provider}/${m.id}` }, `${m.name || m.id} (${m.provider})`)));
   const area = h('textarea.pp-note', { rows: 12, spellcheck: false, placeholder: 'Rules every model should follow in this project, for example:\n- Use TypeScript strict mode\n- Run `npm test` after changes\n- Never touch the /legacy folder' }, note);
+  let links = Array.isArray(p.linked) ? [...p.linked] : [];
+  const linkList = h('div.pp-links');
+  const drawLinks = () => linkList.replaceChildren(...links.map((f) => h('div.pp-link', h('code', f), h('button.icon-btn.sm', { title: 'Remove', on: { click: () => { links = links.filter((x) => x !== f); drawLinks(); } } }, '✕'))),
+    h('button.btn.sm', { on: { click: async () => { const f = await invoke('pick_folder', { start: cwd }).catch(() => null); if (f && f !== cwd && !links.includes(f)) { links.push(f); drawLinks(); } } } }, '+ Link a folder'));
+  drawLinks();
   const save = h('button.btn.primary', { on: { click: async () => {
     try {
-      await saveProjectPrefs(app, { model: sel.value || null });
+      await saveProjectPrefs(app, { model: sel.value || null, linked: links });
+      await invoke('guard_link', { cwd, folders: links }).catch(() => {});
       if (area.value !== note) await invoke('project_note_write', { cwd, text: area.value });
       m.close();
       toast('Project settings saved.', 'success', { timeout: 1800 });
@@ -133,6 +139,7 @@ export async function showProjectSettings(app) {
   const body = h('div.modal-body.pp-body',
     h('div.pp-h', 'Default model for this folder'), sel,
     h('small.pp-tip', 'Sway switches to it whenever you open this folder.'),
+    h('div.pp-h', 'Linked folders ', h('small', '(other projects a task here may also change, e.g. the backend for this frontend)')), linkList,
     h('div.pp-h', 'Project instructions ', h('small', '(saved as AGENTS.md in the folder)')), area,
     h('small.pp-tip', 'Every model reads these at the start of each chat in this folder, so you don\'t have to repeat yourself. Leave it empty to remove the file.'));
   const m = modal({ title: `Project settings · ${baseName(cwd)}`, subtitle: cwd, body, footer: [h('span.spacer'), h('button.btn', { on: { click: () => m.close() } }, 'Cancel'), save], wide: true });

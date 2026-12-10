@@ -2047,3 +2047,7 @@ body.pv-open #transcript-wrap, body.pv-open #dock { margin-right: var(--pv-w); }
 .mcp-body p { margin: 0; font-size: 13.5px; color: var(--text-2); }
 .mcp-h { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
 .mcp-code { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--code-bg); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-all; color: var(--text-2); }
+.sch-presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pp-links { display: grid; gap: 4px; justify-items: start; }
+.pp-link { display: flex; align-items: center; gap: 6px; }
+.pp-link code { font-size: 12px; color: var(--text-2); }

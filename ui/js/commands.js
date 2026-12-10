@@ -83,6 +83,17 @@ export const BUILTINS = [
   { name: 'readaloud', desc: 'Read replies aloud (on/off)', keywords: 'voice speak speech tts hands-free', run: async (app) => { const on = !app.settings.readAloud; await app.updateSettings({ readAloud: on }); if (!on) try { speechSynthesis.cancel(); } catch {} toast(on ? 'Replies will be read aloud.' : 'Read aloud is off.', 'success', { timeout: 1800 }); } },
   { name: 'deploy', args: '[vercel|netlify|cloudflare|github pages]', desc: 'Deploy this project and get a public link', keywords: 'publish host live website vercel netlify pages share url', run: async (app, a) => { const { deployPrompt } = await import('./modes.js'); const found = await invoke('which_tools', { names: ['vercel', 'netlify', 'wrangler', 'gh', 'firebase', 'flyctl', 'railway'] }).catch(() => ({})); app.sendPrompt(deployPrompt(found, (a || '').trim()), []); } },
   { name: 'mcp', desc: 'Use Sway from other AI tools (Claude Code, Cursor, Codex…) as an MCP server', keywords: 'mcp server claude code cursor integrate api automation', run: (app) => app.remote.showMcp() },
+  { name: 'replay', desc: 'Save this chat as a shareable replay (one HTML file that plays it back step by step)', keywords: 'share export html video playback demo recording', run: async (app) => {
+    const { replaySteps, replayHtml } = await import('./replay.js');
+    const { scrub } = await import('./report.js');
+    const { messages } = (await app.pi.send({ type: 'get_messages' }).catch(() => null)) || {};
+    const steps = replaySteps(messages, (t) => scrub(t, app.launch?.home || ''));
+    if (!steps.length) { toast('Nothing to replay yet.', 'info'); return; }
+    const title = (app.state.sessionName || app.firstUserText || 'A Sway session').slice(0, 90);
+    const path = await invoke('save_file_dialog', { defaultName: `${title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 50) || 'sway-replay'}.html`, extension: 'html' }).catch(() => null);
+    if (!path) return;
+    try { await invoke('settings_file_write', { path, text: replayHtml(steps, { title }) }); toast('Replay saved. Keys, emails and your user name were removed.', 'success', { timeout: 8000, actions: [{ label: 'Open it', run: () => invoke('open_path', { path }) }] }); } catch (e) { toast(String(e), 'error'); }
+  } },
   { name: 'phone', desc: 'Phone remote: watch Sway, send tasks and answer sign-offs from your phone (same Wi-Fi)', keywords: 'mobile remote control qr wifi away', run: (app) => app.remote.show() },
   { name: 'leaderboard', desc: 'Which models do best on your own work, ranked', keywords: 'stats best model ranking scores', run: (app) => app.insights.showStats() },
   { name: 'audit', desc: 'Open the audit log: every file touched and command run, per month', keywords: 'log history security compliance', run: async () => { const d = await invoke('audit_folder'); invoke('open_path', { path: d }).catch(() => {}); } },

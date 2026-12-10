@@ -379,11 +379,32 @@ fn project_note_write(cwd: String, text: String) -> Result<(), String> {
     std::fs::write(&p, text).map_err(|e| e.to_string())
 }
 
+/// Linked folders: other projects a task in `cwd` may change too (the safety guard treats them as inside).
+#[tauri::command]
+fn guard_link(cwd: String, folders: Vec<String>) -> Result<(), String> {
+    let p = platform::pi_agent_dir().join("sway-guard.json");
+    let mut v: serde_json::Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    let key = format!("linked:{cwd}");
+    let list: Vec<String> = folders.into_iter().filter(|f| Path::new(f).is_dir()).take(10).collect();
+    if let Some(o) = v.as_object_mut() {
+        if list.is_empty() {
+            o.remove(&key);
+        } else {
+            o.insert(key, serde_json::json!(list));
+        }
+    }
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap_or_default()).map_err(|e| e.to_string())
+}
+
 /// Settings export/import: only .json files, picked by you in a file dialog.
 #[tauri::command]
 fn settings_file_write(path: String, text: String) -> Result<(), String> {
-    if !path.to_lowercase().ends_with(".json") {
-        return Err("Settings are saved as a .json file".into());
+    let lower = path.to_lowercase();
+    if !(lower.ends_with(".json") || lower.ends_with(".html")) {
+        return Err("Exports are saved as .json or .html files".into());
     }
     std::fs::write(&path, text).map_err(|e| e.to_string())
 }
@@ -1583,6 +1604,7 @@ fn main() {
             project_note_read,
             project_note_write,
             settings_file_write,
+            guard_link,
             settings_file_read,
             autostart_get,
             set_tray_state,

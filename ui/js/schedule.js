@@ -125,10 +125,19 @@ export class Scheduler {
     };
     this.rendered = false;
     this.render();
+    // Ready-made recurring jobs: one click fills in the form.
+    const presets = [
+      ['Morning test run', 'Run all the tests. If anything fails, find the cause and fix it, then run them again. Summarise what you fixed.', 'weekdays', '08:30'],
+      ['Nightly dependency update', 'Update the project\'s dependencies to their latest safe versions, fix anything that breaks, and run the tests. Don\'t do major-version upgrades without telling me.', 'daily', '02:00'],
+      ['Weekly docs refresh', 'Read the code and bring the README and docs up to date with how it works now. Don\'t describe features that don\'t exist.', 'weekly', '17:00'],
+      ['Weekly code health', 'Look for bugs, dead code and risky patterns added in the last week (git log). Fix the small, safe ones and list the rest for me.', 'weekly', '10:00'],
+    ];
+    const presetRow = h('div.sch-presets', h('span.sch-label', 'Quick start:'), ...presets.map(([label, t, k, tm]) => h('button.btn.sm', { on: { click: () => { task.value = t; kind.value = k; time.value = tm; if (k === 'weekly') day.value = '5'; sync(); task.focus(); } } }, label)));
     const body = h('div.modal-body.sch-body',
       listEl,
       h('div.sch-new',
         h('div.sch-h', 'New scheduled task'),
+        presetRow,
         task,
         h('div.sch-when', kind, day, time, h('span.sch-every-wrap', every), words),
         h('div.sch-when', h('span.sch-label', 'In'), folderBtn, h('span.spacer'), addBtn)),
